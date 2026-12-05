@@ -1,0 +1,16 @@
+[Unit]
+Description=Ocean Clean Swarm RDK S100 controller
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+WorkingDirectory=/opt/ocean-clean-swarm/board
+EnvironmentFile=-/etc/default/ocean-board
+ExecStart=/opt/ocean-clean-swarm/board/.venv/bin/ocean-board --config /opt/ocean-clean-swarm/board/config/arena.yaml
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=20s
+
+[Install]
+WantedBy=multi-user.target
