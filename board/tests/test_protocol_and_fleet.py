@@ -283,3 +283,24 @@ def test_auto_camera_waits_for_hardware_without_mock_coordinates(monkeypatch) ->
     cfg.backend = "auto"
     backend = camera.create_camera(cfg)
     assert backend.read() is None
+
+
+async def test_idle_vbot_stays_online_until_socket_closes(monkeypatch) -> None:
+    from types import SimpleNamespace
+    from ocean_board.hub import dog_bridge
+
+    now = [100.0]
+    monkeypatch.setattr(dog_bridge, "time", SimpleNamespace(monotonic=lambda: now[0]), raising=False)
+    dog = dog_bridge.DogBridge(load_config())
+    first, second = DummyWs(), DummyWs()
+    await dog.handle_message(first, {"type": "dog_register"})
+    now[0] += 60
+    assert dog.online
+
+    await dog.handle_message(second, {"type": "dog_register"})
+    await dog.handle_message(first, {"type": "dog_state", "loco_action": "old"})
+    dog.on_disconnected(first)
+    assert dog.online
+    assert dog.snapshot()["loco_action"] != "old"
+    dog.on_disconnected(second)
+    assert not dog.online

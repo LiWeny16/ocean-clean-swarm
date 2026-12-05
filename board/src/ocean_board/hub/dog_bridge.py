@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import logging
-import time
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -82,27 +81,25 @@ class DogBridge:
         self._config = config
         self._ws: Any = None
         self._dog_id: str = "vbot"
-        self._last_seen: float = 0.0
         self._last_event: str = ""
         self._loco_action: str = ""
 
     @property
     def online(self) -> bool:
-        return self._ws is not None and (time.monotonic() - self._last_seen) < 15.0
+        # The Hub's WebSocket ping timeout calls on_disconnected for stale links.
+        return self._ws is not None
 
     async def handle_message(self, ws: Any, raw: dict[str, Any]) -> None:
         msg_type = raw.get("type")
-        self._last_seen = time.monotonic()
         if msg_type == "dog_register":
             self._ws = ws
             self._dog_id = str(raw.get("dog_id", "vbot"))
             self._loco_action = str(raw.get("loco_action", ""))
             logger.info("Robot dog '%s' online (loco=%s)", self._dog_id, self._loco_action)
             await ws.send(json.dumps({"type": "dog_register_ack", "ok": True, "dog_id": self._dog_id}))
-        elif msg_type == "dog_state":
-            self._ws = ws
+        elif msg_type == "dog_state" and self._ws is ws:
             self._loco_action = str(raw.get("loco_action", self._loco_action))
-        elif msg_type == "dog_ack":
+        elif msg_type == "dog_ack" and self._ws is ws:
             logger.debug("Dog ack: %s", raw)
 
     def on_disconnected(self, ws: Any) -> None:
