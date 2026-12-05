@@ -8,6 +8,8 @@ network:
   ws_port: 8765
   udp_discover_port: 8766
   web_port: 8080
+  car_telemetry_timeout_s: 5.0
+  car_send_timeout_s: 0.35
 
 camera:
   # auto: 优先尝试 Gemini 335 (pyorbbecsdk2)，其次 UVC OpenCV，都不可用则降级 mock

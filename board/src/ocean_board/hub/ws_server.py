@@ -66,6 +66,7 @@ class HubWsServer:
         self._state_provider = state_provider
         self._match_command_handler = match_command_handler
         self._app_sessions: dict[int, AppClientSession] = {}
+        self._app_bind_lock = asyncio.Lock()
         self._command_tasks: set[asyncio.Task] = set()
         self._ws_server: Any = None
         self._udp_transport: asyncio.DatagramTransport | None = None
@@ -182,6 +183,23 @@ class HubWsServer:
             self._app_sessions.pop(ws_key, None)
             logger.info("Android App disconnected (%s)", session.bound_car_id)
 
+    async def _claim_player_car(self, session: AppClientSession, car_id: str, client_name: str) -> bool:
+        async with self._app_bind_lock:
+            slot = self._fleet.get_slot(car_id)
+            claimed = any(
+                other is not session and other.bound_car_id == car_id
+                for other in self._app_sessions.values()
+            )
+            if slot is None or slot.role != "player" or claimed:
+                return False
+            if session.bound_car_id and session.bound_car_id != car_id:
+                await self._fleet.send_stop(session.bound_car_id)
+                self._fleet.set_claimed_by(session.bound_car_id, "")
+            session.bound_car_id = car_id
+            session.client_name = client_name
+            self._fleet.set_claimed_by(car_id, client_name)
+            return True
+
     async def _handle_app_message(self, session: AppClientSession, raw: dict[str, Any]) -> None:
         msg_type = raw.get("type")
         if msg_type == "admin_login":
@@ -201,10 +219,8 @@ class HubWsServer:
             return
         if msg_type == "bind_car":
             car_id = str(raw.get("car_id", "")).strip().upper()
-            slot = self._fleet.get_slot(car_id)
-            claimed = any(other is not session and other.bound_car_id == car_id
-                          for other in self._app_sessions.values())
-            if not slot or slot.role != "player" or claimed:
+            client_name = str(raw.get("client_name", "")) or f"app-{id(session.ws)}"
+            if not await self._claim_player_car(session, car_id, client_name):
                 await session.ws.send(
                     json.dumps(
                         {
@@ -216,12 +232,6 @@ class HubWsServer:
                     )
                 )
                 return
-            if session.bound_car_id and session.bound_car_id != car_id:
-                await self._fleet.send_stop(session.bound_car_id)
-                self._fleet.set_claimed_by(session.bound_car_id, "")
-            session.bound_car_id = car_id
-            session.client_name = str(raw.get("client_name", "")) or f"app-{id(session.ws)}"
-            self._fleet.set_claimed_by(car_id, session.client_name)
             feedback_sent = await self._fleet.send_game_event(
                 car_id,
                 "selected",

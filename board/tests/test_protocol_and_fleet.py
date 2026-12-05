@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import asyncio
+import json
+
 from ocean_board.config import load_config
 from ocean_board.hub.arm_bridge import ArmBridge
 from ocean_board.hub.fleet_manager import FleetManager
+from ocean_board.hub.ws_server import AppClientSession, HubWsServer
 from ocean_board.vision.camera import MockArenaBackend
 from ocean_board.vision.marker_tracker import MarkerTracker
 
@@ -55,3 +59,90 @@ async def test_arm_bridge_register_and_dispatch() -> None:
     snap = bridge.snapshot()
     assert snap["piper_x"]["online"] is True
     assert snap["a03"]["online"] is True
+
+
+async def test_reconnected_car_stops_before_accepting_motion() -> None:
+    cfg = load_config()
+    fleet = FleetManager(cfg)
+    first, second = DummyWs(), DummyWs()
+    telemetry = {"type": "telemetry", "car_id": "A1", "mac": "aa:bb:cc:dd:ee:01"}
+    assert await fleet.on_car_telemetry(first, telemetry) == "A1"
+    await fleet.set_locked("A1", False)
+    assert await fleet.send_move("A1", 0.2, 0.7)
+
+    assert await fleet.on_car_telemetry(second, telemetry) == "A1"
+    assert json.loads(second.sent[0]) == {"type": "move", "x": 0.0, "y": 0.0}
+    assert await fleet.on_car_telemetry(first, telemetry) is None
+    fleet.on_car_disconnected(first)
+    assert fleet.get_slot("A1").ws is second
+    assert await fleet.send_move("A1", 0.1, 0.4)
+
+
+async def test_stale_telemetry_blocks_motion_and_triggers_stop() -> None:
+    cfg = load_config()
+    fleet = FleetManager(cfg)
+    ws = DummyWs()
+    await fleet.on_car_telemetry(ws, {"type": "telemetry", "car_id": "A1"})
+    await fleet.set_locked("A1", False)
+    assert await fleet.send_move("A1", 0.2, 0.5)
+    fleet.get_slot("A1").last_seen_ts -= cfg.network.car_telemetry_timeout_s
+
+    assert not await fleet.send_move("A1", 0.5, 0.5)
+    await fleet.watchdog_tick()
+    assert json.loads(ws.sent[-1]) == {"type": "move", "x": 0.0, "y": 0.0}
+
+
+async def test_fleet_stop_locks_every_car_before_delivering_commands() -> None:
+    cfg = load_config()
+    fleet = FleetManager(cfg)
+    slow_started, fast_stopped = asyncio.Event(), asyncio.Event()
+
+    class SlowWs:
+        async def send(self, msg: str) -> None:
+            slow_started.set()
+            await asyncio.Event().wait()
+
+    class FastWs:
+        async def send(self, msg: str) -> None:
+            if json.loads(msg) == {"type": "move", "x": 0.0, "y": 0.0}:
+                fast_stopped.set()
+
+    await fleet.on_car_telemetry(SlowWs(), {"type": "telemetry", "car_id": "A1"})
+    await fleet.on_car_telemetry(FastWs(), {"type": "telemetry", "car_id": "A2"})
+    await fleet.set_locked("A1", False)
+    await fleet.set_locked("A2", False)
+
+    stopping = asyncio.create_task(fleet.send_estop_all())
+    await asyncio.wait_for(slow_started.wait(), 1)
+    await asyncio.wait_for(fast_stopped.wait(), 1)
+    assert all(slot.locked for slot in fleet.all_slots().values())
+    await asyncio.wait_for(stopping, 1)
+
+
+async def test_concurrent_app_switches_cannot_claim_the_same_car(monkeypatch) -> None:
+    cfg = load_config()
+    fleet = FleetManager(cfg)
+    fleet.set_role("A3", "player")
+    hub = HubWsServer(cfg, fleet, ArmBridge(cfg))
+    first = AppClientSession(ws=DummyWs(), bound_car_id="A1")
+    second = AppClientSession(ws=DummyWs(), bound_car_id="A2")
+    hub._app_sessions = {id(session.ws): session for session in (first, second)}
+    stopping, released = asyncio.Event(), asyncio.Event()
+
+    async def stop(car_id: str) -> bool:
+        if car_id == "A1":
+            stopping.set()
+            await released.wait()
+        return True
+
+    monkeypatch.setattr(fleet, "send_stop", stop)
+    first_switch = asyncio.create_task(hub._claim_player_car(first, "A3", "first"))
+    await asyncio.wait_for(stopping.wait(), 1)
+    second_switch = asyncio.create_task(hub._claim_player_car(second, "A3", "second"))
+    await asyncio.sleep(0)
+    released.set()
+
+    assert await asyncio.wait_for(first_switch, 1) is True
+    assert await asyncio.wait_for(second_switch, 1) is False
+    assert first.bound_car_id == "A3"
+    assert second.bound_car_id == "A2"

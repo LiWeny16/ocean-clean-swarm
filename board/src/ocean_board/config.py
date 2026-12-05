@@ -20,6 +20,8 @@ class NetworkConfig(BaseModel):
     udp_discover_port: int = 8766
     web_port: int = 8080
     admin_pin_env: str = "OCEAN_ADMIN_PIN"
+    car_telemetry_timeout_s: float = Field(default=5.0, gt=0)
+    car_send_timeout_s: float = Field(default=0.35, gt=0)
 
 
 class CameraConfig(BaseModel):

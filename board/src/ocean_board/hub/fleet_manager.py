@@ -36,12 +36,15 @@ class CarSlot:
     role: CarRole
     marker_id: int
     configured_mac: str = ""
+    telemetry_timeout_s: float = 5.0
     ws: Any = None
     mac: str = ""
     telemetry: CarTelemetry | None = None
     last_seen_ts: float = 0.0
     last_cmd_ts: float = 0.0
     last_motion: tuple[float, float] = (0.0, 0.0)
+    needs_neutral: bool = False
+    motion_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
     locked: bool = True
     claimed_by: str = ""
     pose: CarPoseSnapshot = field(default_factory=CarPoseSnapshot)
@@ -59,7 +62,7 @@ class CarSlot:
 
     @property
     def online(self) -> bool:
-        return self.ws is not None and (time.monotonic() - self.last_seen_ts) < 5.0
+        return self.ws is not None and (time.monotonic() - self.last_seen_ts) < self.telemetry_timeout_s
 
 
 class FleetManager:
@@ -73,6 +76,7 @@ class FleetManager:
                 role=defn.role,
                 marker_id=defn.marker_id,
                 configured_mac=defn.mac.strip().lower(),
+                telemetry_timeout_s=config.network.car_telemetry_timeout_s,
                 pose=CarPoseSnapshot(x=defn.spawn[0], y=defn.spawn[1], visible=False),
             )
             for car_id, defn in config.cars.items()
@@ -107,52 +111,82 @@ class FleetManager:
             slot.claimed_by = ""
         return True
 
-    def _resolve_car_id(self, tel: CarTelemetry) -> str | None:
-        cid = tel.car_id.strip().upper()
-        if cid in self._slots:
-            return cid
+    def _resolve_car_id(self, cid: str, mac: str) -> str | None:
+        matched = None
+        if mac:
+            matched = next(
+                (slot.car_id for slot in self._slots.values() if slot.configured_mac == mac),
+                None,
+            )
+            if matched is None:
+                matched = next(
+                    (slot.car_id for slot in self._slots.values() if not slot.configured_mac and slot.mac == mac),
+                    None,
+                )
 
         if cid:
-            return None
-        mac = tel.mac.strip().lower()
-        if mac:
-            for slot_id, slot in self._slots.items():
-                if slot.configured_mac and slot.configured_mac == mac:
-                    return slot_id
-            for slot_id, slot in self._slots.items():
-                if slot.mac and slot.mac == mac:
-                    return slot_id
+            slot = self._slots.get(cid)
+            if slot is None or (matched is not None and matched != cid):
+                return None
+            if slot.configured_mac and slot.configured_mac != mac:
+                return None
+            if slot.online and slot.mac and slot.mac != mac:
+                return None
+            return cid
 
-        for slot_id, slot in self._slots.items():
-            if not slot.online and not slot.configured_mac:
-                return slot_id
-        return None
+        if matched is not None:
+            return matched
+        return next(
+            (slot.car_id for slot in self._slots.values() if not slot.online and not slot.configured_mac),
+            None,
+        )
 
     async def on_car_telemetry(self, ws: Any, raw: dict[str, Any]) -> str | None:
         tel = CarTelemetry.model_validate(raw)
+        reported_id = tel.car_id.strip().upper()
+        mac = tel.mac.strip().lower()
         ws_key = id(ws)
         car_id = self._ws_to_car.get(ws_key)
-
-        if car_id is None:
-            car_id = self._resolve_car_id(tel)
-            if car_id is None:
-                logger.warning("No free car slot for MAC=%s car_id=%s", tel.mac, tel.car_id)
-                return None
+        if car_id is not None:
             slot = self._slots[car_id]
-            if slot.ws is not None and slot.ws is not ws:
-                logger.info("Replacing stale connection on %s", car_id)
-                self._ws_to_car.pop(id(slot.ws), None)
-            slot.ws = ws
-            self._ws_to_car[ws_key] = car_id
-            logger.info("Car %s (%s) online from %s mac=%s", car_id, slot.role, tel.ip, tel.mac)
+            if (
+                slot.ws is not ws
+                or (reported_id and reported_id != car_id)
+                or (slot.configured_mac and slot.configured_mac != mac)
+                or (slot.mac and mac and slot.mac != mac)
+            ):
+                return None
+            slot.mac = mac or slot.mac
+            slot.telemetry = tel
+            slot.last_seen_ts = time.monotonic()
+            return car_id
 
-            if tel.car_id.strip().upper() != car_id:
-                await self._send_json(ws, {"type": "set_car_id", "car_id": car_id})
+        car_id = self._resolve_car_id(reported_id, mac)
+        if car_id is None:
+            logger.warning("No matching car slot for MAC=%s car_id=%s", tel.mac, tel.car_id)
+            return None
 
         slot = self._slots[car_id]
-        slot.mac = tel.mac.strip().lower()
-        slot.telemetry = tel
-        slot.last_seen_ts = time.monotonic()
+        async with slot.motion_lock:
+            if self._resolve_car_id(reported_id, mac) != car_id:
+                return None
+            reconnecting = slot.telemetry is not None
+            # Keep the old socket's mapping until it disconnects so late telemetry
+            # is ignored instead of registering that socket again.
+            slot.ws = ws
+            self._ws_to_car[ws_key] = car_id
+            slot.mac = mac
+            slot.telemetry = tel
+            slot.last_seen_ts = time.monotonic()
+            slot.last_cmd_ts = 0.0
+            slot.last_motion = (0.0, 0.0)
+            slot.needs_neutral = reconnecting
+            logger.info("Car %s (%s) online from %s mac=%s", car_id, slot.role, tel.ip, tel.mac)
+
+            if reported_id != car_id:
+                await self._send_json(ws, {"type": "set_car_id", "car_id": car_id})
+            if reconnecting:
+                await self._send_motion(slot, 0.0, 0.0)
         return car_id
 
     def on_car_disconnected(self, ws: Any) -> None:
@@ -202,32 +236,40 @@ class FleetManager:
 
     async def send_move(self, car_id: str, x: float, y: float, source: str = "player") -> bool:
         slot = self._slots.get(car_id)
-        if not slot or slot.ws is None:
+        if slot is None:
             return False
-        if source == "player" and slot.role != "player":
-            return False
-        if source != "player" and slot.role == "player":
-            return False
-        if slot.locked or slot.penalty_state == "PENALTY":
-            await self.send_stop(car_id)
-            return False
+        async with slot.motion_lock:
+            if not slot.online or ((source == "player") != (slot.role == "player")):
+                return False
+            if slot.needs_neutral or slot.locked or slot.penalty_state == "PENALTY":
+                await self._send_motion(slot, 0.0, 0.0)
+                return False
 
-        scale = slot.speed_cap if slot.penalty_state == "RECOVERY" else 1.0
-        cx, cy = clamp_axis(x * scale), clamp_axis(y * scale)
-        slot.last_motion = (cx, cy)
-        slot.last_cmd_ts = time.monotonic()
-        return await self._send_json(slot.ws, {"type": "move", "x": cx, "y": cy})
+            scale = slot.speed_cap if slot.penalty_state == "RECOVERY" else 1.0
+            return await self._send_motion(slot, clamp_axis(x * scale), clamp_axis(y * scale))
+
+    async def _send_motion(self, slot: CarSlot, x: float, y: float) -> bool:
+        ws = slot.ws
+        if ws is None or not await self._send_json(ws, {"type": "move", "x": x, "y": y}):
+            return False
+        if slot.ws is ws:
+            slot.last_motion = (x, y)
+            slot.last_cmd_ts = time.monotonic()
+            if x == y == 0:
+                slot.needs_neutral = False
+        return True
 
     async def send_stop(self, car_id: str) -> bool:
         slot = self._slots.get(car_id)
-        if not slot or slot.ws is None:
+        if slot is None:
             return False
-        slot.last_motion = (0.0, 0.0)
-        slot.last_cmd_ts = time.monotonic()
-        return await self._send_json(slot.ws, {"type": "move", "x": 0.0, "y": 0.0})
+        async with slot.motion_lock:
+            return await self._send_motion(slot, 0.0, 0.0)
 
     async def send_estop_all(self) -> None:
-        await asyncio.gather(*(self.send_stop(cid) for cid in self._slots), return_exceptions=True)
+        for slot in self._slots.values():
+            slot.locked = True
+        await asyncio.gather(*(self.send_stop(cid) for cid in self._slots))
 
     async def send_command(self, car_id: str, payload: dict[str, Any]) -> bool:
         slot = self._slots.get(car_id)
@@ -292,13 +334,17 @@ class FleetManager:
             self._slots[car_id].claimed_by = client_name
 
     async def watchdog_tick(self) -> None:
-        now = time.monotonic()
         timeout_s = self._config.game.player_cmd_timeout_s
-        for car_id, slot in self._slots.items():
-            if slot.ws is None:
-                continue
-            if slot.last_motion != (0.0, 0.0) and (now - slot.last_cmd_ts) > timeout_s:
-                await self.send_stop(car_id)
+
+        async def stop_stale_motion(slot: CarSlot) -> None:
+            async with slot.motion_lock:
+                if slot.last_motion != (0.0, 0.0) and (
+                    not slot.online or time.monotonic() - slot.last_cmd_ts > timeout_s
+                ):
+                    await self._send_motion(slot, 0.0, 0.0)
+
+        moving = [slot for slot in self._slots.values() if slot.last_motion != (0.0, 0.0)]
+        await asyncio.gather(*(stop_stale_motion(slot) for slot in moving))
 
     def snapshot(self) -> dict[str, Any]:
         result: dict[str, Any] = {}
@@ -328,10 +374,12 @@ class FleetManager:
             }
         return result
 
-    @staticmethod
-    async def _send_json(ws: Any, data: dict[str, Any]) -> bool:
+    async def _send_json(self, ws: Any, data: dict[str, Any]) -> bool:
         try:
-            await ws.send(json.dumps(data, ensure_ascii=False))
+            await asyncio.wait_for(
+                ws.send(json.dumps(data, ensure_ascii=False)),
+                timeout=self._config.network.car_send_timeout_s,
+            )
             return True
         except Exception as exc:
             logger.debug("Send to car failed: %s", exc)

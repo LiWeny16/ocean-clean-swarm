@@ -101,8 +101,7 @@ class GameEngine:
             self._fleet.set_role(cid, role)
 
     async def _lock_all(self) -> None:
-        for cid in self._fleet.all_slots():
-            await self._fleet.set_locked(cid, True)
+        await self._fleet.send_estop_all()
 
     async def _unlock_active(self) -> None:
         for cid, slot in self._fleet.all_slots().items():
