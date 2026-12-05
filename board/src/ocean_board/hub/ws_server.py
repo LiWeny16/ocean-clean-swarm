@@ -1,0 +1,218 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from dataclasses import dataclass
+from typing import Any, Callable
+
+import websockets
+from websockets.asyncio.server import ServerConnection
+
+from ocean_board.config import AppConfig
+from ocean_board.hub.arm_bridge import ArmBridge
+from ocean_board.hub.fleet_manager import FleetManager
+
+logger = logging.getLogger(__name__)
+
+
+class UdpDiscoveryProtocol(asyncio.DatagramProtocol):
+    """Replies to SPARKBOT_DISCOVER UDP probes with ws_port."""
+
+    def __init__(self, ws_port: int) -> None:
+        self._ws_port = ws_port
+        self._transport: asyncio.DatagramTransport | None = None
+
+    def connection_made(self, transport: asyncio.BaseTransport) -> None:
+        self._transport = transport  # type: ignore[assignment]
+
+    def datagram_received(self, data: bytes, addr: tuple[str, int]) -> None:
+        text = data.decode("utf-8", errors="ignore").strip()
+        if text == "SPARKBOT_DISCOVER" and self._transport is not None:
+            reply = json.dumps({"type": "discover_ack", "ws_port": self._ws_port}).encode("utf-8")
+            self._transport.sendto(reply, addr)
+
+
+@dataclass
+class AppClientSession:
+    ws: ServerConnection
+    bound_car_id: str | None = None
+    client_name: str = ""
+
+
+class HubWsServer:
+    """Unified WebSocket Hub on RDK S100 (:8765) for Cars, Android Apps, and Robotic Arms."""
+
+    def __init__(
+        self,
+        config: AppConfig,
+        fleet: FleetManager,
+        arm_bridge: ArmBridge,
+        state_provider: Callable[[str | None], dict[str, Any]] | None = None,
+    ) -> None:
+        self._config = config
+        self._fleet = fleet
+        self._arm_bridge = arm_bridge
+        self._state_provider = state_provider
+        self._app_sessions: dict[int, AppClientSession] = {}
+        self._ws_server: Any = None
+        self._udp_transport: asyncio.DatagramTransport | None = None
+
+    async def start(self) -> None:
+        loop = asyncio.get_running_loop()
+        self._udp_transport, _ = await loop.create_datagram_endpoint(
+            lambda: UdpDiscoveryProtocol(self._config.network.ws_port),
+            local_addr=("0.0.0.0", self._config.network.udp_discover_port),
+            allow_broadcast=True,
+        )
+        self._ws_server = await websockets.serve(
+            self._handle_connection,
+            self._config.network.ws_host,
+            self._config.network.ws_port,
+        )
+        logger.info(
+            "Hub listening on ws://%s:%d (UDP discover :%d)",
+            self._config.network.ws_host,
+            self._config.network.ws_port,
+            self._config.network.udp_discover_port,
+        )
+
+    async def stop(self) -> None:
+        if self._udp_transport is not None:
+            self._udp_transport.close()
+            self._udp_transport = None
+        if self._ws_server is not None:
+            self._ws_server.close()
+            await self._ws_server.wait_closed()
+            self._ws_server = None
+
+    async def broadcast_app_state(self) -> None:
+        if not self._app_sessions or not self._state_provider:
+            return
+        stale: list[int] = []
+        for key, session in list(self._app_sessions.items()):
+            payload = self._state_provider(session.bound_car_id)
+            try:
+                await session.ws.send(json.dumps(payload, ensure_ascii=False))
+            except Exception:
+                stale.append(key)
+        for key in stale:
+            self._app_sessions.pop(key, None)
+
+    async def _handle_connection(self, ws: ServerConnection) -> None:
+        path = ws.request.path if ws.request else "/ws"
+        if path in ("/", "/ws", "/ws/car"):
+            await self._serve_car(ws)
+        elif path == "/ws/app":
+            await self._serve_app(ws)
+        elif path == "/ws/arm":
+            await self._serve_arm(ws)
+        else:
+            logger.warning("Unknown WebSocket path %s; closing", path)
+            await ws.close(code=1008, reason=f"Unknown path {path}")
+
+    async def _serve_car(self, ws: ServerConnection) -> None:
+        try:
+            async for message in ws:
+                if not isinstance(message, str):
+                    continue
+                try:
+                    raw = json.loads(message)
+                except json.JSONDecodeError:
+                    continue
+                msg_type = raw.get("type")
+                if msg_type == "telemetry":
+                    await self._fleet.on_car_telemetry(ws, raw)
+                elif msg_type == "ping":
+                    await ws.send(json.dumps({"type": "pong", "ts": raw.get("ts", 0)}))
+                elif msg_type == "config_ack":
+                    logger.info("Car config_ack: %s", raw)
+        finally:
+            self._fleet.on_car_disconnected(ws)
+
+    async def _serve_app(self, ws: ServerConnection) -> None:
+        session = AppClientSession(ws=ws)
+        ws_key = id(ws)
+        self._app_sessions[ws_key] = session
+        logger.info("Android App connected from %s", ws.remote_address)
+        try:
+            async for message in ws:
+                if not isinstance(message, str):
+                    continue
+                try:
+                    raw = json.loads(message)
+                except json.JSONDecodeError:
+                    continue
+                await self._handle_app_message(session, raw)
+        finally:
+            self._app_sessions.pop(ws_key, None)
+            logger.info("Android App disconnected (%s)", session.bound_car_id)
+
+    async def _handle_app_message(self, session: AppClientSession, raw: dict[str, Any]) -> None:
+        msg_type = raw.get("type")
+        if msg_type == "bind_car":
+            car_id = str(raw.get("car_id", "")).strip().upper()
+            slot = self._fleet.get_slot(car_id)
+            if not slot or slot.role != "player":
+                await session.ws.send(
+                    json.dumps(
+                        {
+                            "type": "bind_ack",
+                            "ok": False,
+                            "car_id": car_id,
+                            "message": f"{car_id} is not a bindable player car (A1-A4)",
+                        }
+                    )
+                )
+                return
+            session.bound_car_id = car_id
+            session.client_name = str(raw.get("client_name", ""))
+            await session.ws.send(
+                json.dumps(
+                    {
+                        "type": "bind_ack",
+                        "ok": True,
+                        "car_id": car_id,
+                        "message": f"bound to {car_id}",
+                    }
+                )
+            )
+            return
+
+        if msg_type == "ping":
+            await session.ws.send(json.dumps({"type": "pong", "ts": raw.get("ts", 0)}))
+            return
+
+        target_car = str(raw.get("car_id") or session.bound_car_id or "").strip().upper()
+        if not target_car:
+            return
+
+        if msg_type == "move":
+            await self._fleet.send_move(
+                target_car,
+                float(raw.get("x", 0.0)),
+                float(raw.get("y", 0.0)),
+                source="player",
+            )
+        elif msg_type == "estop":
+            await self._fleet.send_stop(target_car)
+        elif msg_type in ("speed", "light", "dance", "motor_config"):
+            slot = self._fleet.get_slot(target_car)
+            if slot and slot.role == "player":
+                forward = dict(raw)
+                forward.pop("car_id", None)
+                await self._fleet.send_command(target_car, forward)
+
+    async def _serve_arm(self, ws: ServerConnection) -> None:
+        logger.info("Robotic Arm client connected from %s", ws.remote_address)
+        try:
+            async for message in ws:
+                if not isinstance(message, str):
+                    continue
+                try:
+                    raw = json.loads(message)
+                except json.JSONDecodeError:
+                    continue
+                await self._arm_bridge.handle_arm_message(ws, raw)
+        finally:
+            self._arm_bridge.on_arm_disconnected(ws)

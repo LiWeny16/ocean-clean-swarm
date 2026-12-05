@@ -1,0 +1,49 @@
+# Python / uv
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+
+# Secrets & local runtime configs
+.env
+.env.*
+!.env.example
+*.local.yaml
+
+# Generated calibration / marker output
+board/calibration/*.local.json
+board/output/
+
+# ESP-IDF / Firmware build artifacts
+firmware/**/build/
+firmware/**/managed_components/
+firmware/**/tmp/
+firmware/**/releases/
+firmware/**/sdkconfig
+firmware/**/sdkconfig.old
+firmware/**/dependencies.lock
+firmware/**/main/assets/lang_config.h
+firmware/**/main/mmap_generate_*.h
+firmware/**/*.bin
+
+# Android / Gradle
+app/android/.gradle/
+app/android/.kotlin/
+app/android/build/
+app/android/**/build/
+app/android/local.properties
+app/android/.idea/
+*.apk
+*.aab
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

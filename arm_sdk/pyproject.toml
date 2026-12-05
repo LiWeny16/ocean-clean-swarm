@@ -1,0 +1,20 @@
+[project]
+name = "arm-worker"
+version = "0.1.0"
+description = "WebSocket worker SDK & mock simulator for PiPER-X and Qingyu A03 robotic arms"
+readme = "README.md"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    "websockets>=13.0",
+]
+
+[project.scripts]
+arm-worker = "arm_worker.client_template:cli"
+arm-mock = "arm_worker.mock_arm:cli"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/arm_worker"]

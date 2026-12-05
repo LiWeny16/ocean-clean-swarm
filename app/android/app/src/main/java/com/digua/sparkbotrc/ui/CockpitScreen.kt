@@ -1,0 +1,744 @@
+package com.digua.sparkbotrc.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.BatteryStd
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.StopCircle
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.digua.sparkbotrc.server.ServerStatus
+import com.digua.sparkbotrc.server.TankProtocol
+import java.util.Locale
+import kotlin.math.abs
+
+@Composable
+fun CockpitScreen(
+    hubMode: Boolean,
+    hubConnected: Boolean,
+    selectedCarId: String,
+    arenaScores: TankProtocol.ArenaScores,
+    serverStatus: ServerStatus,
+    clientConnected: Boolean,
+    clientAddress: String?,
+    telemetry: TankProtocol.Telemetry?,
+    rttMs: Long?,
+    joystickXY: Pair<Float, Float>,
+    selectedSpeedGear: Float,
+    selectedLightMode: Int,
+    onSelectCarId: (String) -> Unit,
+    onThrottleChanged: (Float) -> Unit,
+    onSteerChanged: (Float) -> Unit,
+    onSelectSpeedGear: (Float) -> Unit,
+    onSelectLightMode: (Int) -> Unit,
+    onDanceClick: () -> Unit,
+    onEmergencyStop: () -> Unit,
+    onRetryServer: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(CockpitColors.Background)
+            .safeDrawingPadding(),
+        color = CockpitColors.Background
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            TelemetryBar(
+                hubMode = hubMode,
+                hubConnected = hubConnected,
+                selectedCarId = selectedCarId,
+                arenaScores = arenaScores,
+                serverStatus = serverStatus,
+                clientConnected = clientConnected,
+                clientAddress = clientAddress,
+                telemetry = telemetry,
+                rttMs = rttMs,
+                onSelectCarId = onSelectCarId,
+                onRetryServer = onRetryServer,
+                onOpenSettings = onOpenSettings
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ThrottleStickPanel(
+                    modifier = Modifier
+                        .weight(0.9f)
+                        .fillMaxHeight(),
+                    throttleY = joystickXY.second,
+                    onThrottleChanged = onThrottleChanged
+                )
+
+                CenterConsolePanel(
+                    modifier = Modifier
+                        .weight(1.2f)
+                        .fillMaxHeight(),
+                    joystickXY = joystickXY,
+                    selectedSpeedGear = selectedSpeedGear,
+                    selectedLightMode = selectedLightMode,
+                    onSelectSpeedGear = onSelectSpeedGear,
+                    onSelectLightMode = onSelectLightMode,
+                    onDanceClick = onDanceClick,
+                    onEmergencyStop = onEmergencyStop
+                )
+
+                SteerStickPanel(
+                    modifier = Modifier
+                        .weight(0.9f)
+                        .fillMaxHeight(),
+                    steerX = joystickXY.first,
+                    onSteerChanged = onSteerChanged
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TelemetryBar(
+    hubMode: Boolean,
+    hubConnected: Boolean,
+    selectedCarId: String,
+    arenaScores: TankProtocol.ArenaScores,
+    serverStatus: ServerStatus,
+    clientConnected: Boolean,
+    clientAddress: String?,
+    telemetry: TankProtocol.Telemetry?,
+    rttMs: Long?,
+    onSelectCarId: (String) -> Unit,
+    onRetryServer: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = CockpitColors.Surface,
+        border = BorderStroke(1.dp, CockpitColors.Border),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FlowRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (hubMode) {
+                    listOf("A1", "A2", "A3", "A4").forEach { carId ->
+                        FilterChip(
+                            selected = selectedCarId == carId,
+                            onClick = { onSelectCarId(carId) },
+                            label = { Text(carId, fontWeight = FontWeight.Bold, fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = CockpitColors.PrimaryCyan,
+                                selectedLabelColor = CockpitColors.Background
+                            )
+                        )
+                    }
+                    StatusPill(
+                        label = "SCORE ${arenaScores.total} (A${arenaScores.a}/B${arenaScores.b}/C${arenaScores.c})",
+                        accentColor = CockpitColors.PrimaryCyan,
+                        leadingDot = false
+                    )
+                }
+
+                val activeTelemetry = if (clientConnected) telemetry else null
+
+                val (connText, connColor) = when {
+                    hubMode && !hubConnected ->
+                        "连接主控中..." to CockpitColors.Amber
+                    hubMode && hubConnected && !clientConnected ->
+                        "主控已连 · 等待 $selectedCarId" to CockpitColors.Amber
+                    clientConnected -> {
+                        val ipLabel = clientAddress ?: activeTelemetry?.ip.orEmpty()
+                        val rttText = rttMs?.let { " · ${it}ms" } ?: ""
+                        "已连接 ${ipLabel.ifBlank { selectedCarId }}$rttText" to CockpitColors.Emerald
+                    }
+                    serverStatus is ServerStatus.Listening ->
+                        "等待连接 WS:${serverStatus.port}" to CockpitColors.Amber
+                    serverStatus is ServerStatus.Starting ->
+                        "启动中 :${serverStatus.port}" to CockpitColors.Amber
+                    serverStatus is ServerStatus.Error ->
+                        "服务异常 · 点击重试" to CockpitColors.Crimson
+                    else ->
+                        "服务未启动" to CockpitColors.TextSecondary
+                }
+
+                StatusPill(
+                    label = connText,
+                    accentColor = connColor,
+                    leadingDot = true,
+                    onClick = if (serverStatus is ServerStatus.Error || serverStatus is ServerStatus.Stopped) onRetryServer else null
+                )
+
+                val batteryLabel: String
+                val batteryColor: Color
+                val batteryIcon: ImageVector
+                if (activeTelemetry == null) {
+                    batteryLabel = "--"
+                    batteryColor = CockpitColors.TextSecondary
+                    batteryIcon = Icons.Rounded.BatteryStd
+                } else if (activeTelemetry.batteryPct < 0) {
+                    batteryLabel = "底盘未上报"
+                    batteryColor = CockpitColors.TextSecondary
+                    batteryIcon = Icons.Rounded.BatteryStd
+                } else {
+                    val chargeTag = if (activeTelemetry.charging) " 充电" else ""
+                    batteryLabel = "${activeTelemetry.batteryPct}%$chargeTag"
+                    batteryColor = when {
+                        activeTelemetry.charging -> CockpitColors.PrimaryCyan
+                        activeTelemetry.batteryPct <= 20 -> CockpitColors.Crimson
+                        activeTelemetry.batteryPct <= 45 -> CockpitColors.Amber
+                        else -> CockpitColors.Emerald
+                    }
+                    batteryIcon = if (activeTelemetry.charging) {
+                        Icons.Rounded.BatteryChargingFull
+                    } else {
+                        Icons.Rounded.BatteryStd
+                    }
+                }
+                TelemetryBadge(icon = batteryIcon, text = batteryLabel, accent = batteryColor)
+
+                val chassisOnline = activeTelemetry?.chassisOnline == true
+                StatusPill(
+                    label = if (chassisOnline) "底盘在线" else "底盘离线",
+                    accentColor = if (chassisOnline) CockpitColors.Emerald else CockpitColors.TextSecondary,
+                    leadingDot = true
+                )
+
+                val versionText = activeTelemetry?.version?.takeIf { it.isNotBlank() }?.let { "v$it" } ?: "v--"
+                TelemetryBadge(icon = Icons.Rounded.Bolt, text = versionText, accent = CockpitColors.PrimaryCyan)
+
+                val wifiText = if (activeTelemetry != null && activeTelemetry.ssid.isNotBlank()) {
+                    "${activeTelemetry.ssid} (${activeTelemetry.rssi}dBm)"
+                } else {
+                    "Wi-Fi --"
+                }
+                TelemetryBadge(icon = Icons.Rounded.Wifi, text = wifiText, accent = CockpitColors.TextPrimary)
+
+                val sramText = if (activeTelemetry != null && activeTelemetry.freeSram > 0) {
+                    String.format(Locale.US, "SRAM %.0fKB", activeTelemetry.freeSram / 1024.0)
+                } else {
+                    "SRAM --"
+                }
+                TelemetryBadge(icon = Icons.Rounded.Memory, text = sramText, accent = CockpitColors.TextSecondary)
+            }
+
+            IconButton(
+                onClick = onOpenSettings,
+                modifier = Modifier
+                    .size(36.dp)
+                    .background(CockpitColors.SurfaceElevated, CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = "设置",
+                    tint = CockpitColors.PrimaryCyan
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThrottleStickPanel(
+    modifier: Modifier,
+    throttleY: Float,
+    onThrottleChanged: (Float) -> Unit
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = CockpitColors.Surface,
+        border = BorderStroke(1.dp, CockpitColors.Border)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "油门 (前后)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = CockpitColors.TextSecondary
+                )
+                Text(
+                    text = String.format(Locale.US, "Y: %+.2f", throttleY),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (throttleY == 0f) CockpitColors.TextSecondary else CockpitColors.PrimaryCyan
+                )
+            }
+
+            Text(
+                text = "▲ 前进",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (throttleY > 0.05f) CockpitColors.Emerald else CockpitColors.TextSecondary
+            )
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                VirtualJoystick(
+                    modifier = Modifier.fillMaxSize(),
+                    axisMode = JoystickAxisMode.VERTICAL_ONLY,
+                    accentColor = CockpitColors.PrimaryCyan,
+                    onPositionChanged = { _, y -> onThrottleChanged(y) }
+                )
+            }
+
+            Text(
+                text = "▼ 后退",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (throttleY < -0.05f) CockpitColors.Amber else CockpitColors.TextSecondary
+            )
+        }
+    }
+}
+
+@Composable
+private fun SteerStickPanel(
+    modifier: Modifier,
+    steerX: Float,
+    onSteerChanged: (Float) -> Unit
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = CockpitColors.Surface,
+        border = BorderStroke(1.dp, CockpitColors.Border)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "转向 (左旋/右旋)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = CockpitColors.TextSecondary
+                )
+                Text(
+                    text = String.format(Locale.US, "X: %+.2f", steerX),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (steerX == 0f) CockpitColors.TextSecondary else CockpitColors.Amber
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                VirtualJoystick(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(140.dp),
+                    axisMode = JoystickAxisMode.HORIZONTAL_ONLY,
+                    accentColor = CockpitColors.Amber,
+                    onPositionChanged = { x, _ -> onSteerChanged(x) }
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "◀ 左旋",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (steerX < -0.05f) CockpitColors.Amber else CockpitColors.TextSecondary
+                )
+                Text(
+                    text = "差速转向",
+                    fontSize = 11.sp,
+                    color = CockpitColors.TextSecondary
+                )
+                Text(
+                    text = "右旋 ▶",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (steerX > 0.05f) CockpitColors.Amber else CockpitColors.TextSecondary
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CenterConsolePanel(
+    modifier: Modifier,
+    joystickXY: Pair<Float, Float>,
+    selectedSpeedGear: Float,
+    selectedLightMode: Int,
+    onSelectSpeedGear: (Float) -> Unit,
+    onSelectLightMode: (Int) -> Unit,
+    onDanceClick: () -> Unit,
+    onEmergencyStop: () -> Unit
+) {
+    val (x, y) = joystickXY
+    val (leftPct, rightPct) = VirtualJoystickMath.computeDifferentialTracks(x, y, selectedSpeedGear)
+    val motionSummary = when {
+        abs(x) < 0.05f && abs(y) < 0.05f -> "待命 STOP"
+        abs(y) < 0.05f && x < 0f -> "原地左旋"
+        abs(y) < 0.05f && x > 0f -> "原地右旋"
+        y > 0f && abs(x) < 0.05f -> "直行前进"
+        y < 0f && abs(x) < 0.05f -> "直行后退"
+        y > 0f && x > 0f -> "前右差速"
+        y > 0f && x < 0f -> "前左差速"
+        y < 0f && x > 0f -> "后右差速"
+        else -> "后左差速"
+    }
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = CockpitColors.Surface,
+        border = BorderStroke(1.dp, CockpitColors.Border)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                // Differential drive readout
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = CockpitColors.SurfaceElevated,
+                    border = BorderStroke(1.dp, CockpitColors.Border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = String.format(Locale.US, "L %+d%%", leftPct),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (leftPct == 0) CockpitColors.TextSecondary else CockpitColors.PrimaryCyan
+                        )
+                        Text(
+                            text = motionSummary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (leftPct == 0 && rightPct == 0) CockpitColors.TextSecondary else CockpitColors.Emerald
+                        )
+                        Text(
+                            text = String.format(Locale.US, "R %+d%%", rightPct),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (rightPct == 0) CockpitColors.TextSecondary else CockpitColors.PrimaryCyan
+                        )
+                    }
+                }
+
+                // Speed gears
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Speed,
+                        contentDescription = null,
+                        tint = CockpitColors.PrimaryCyan,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "速度档位",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = CockpitColors.TextSecondary
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val gears = listOf(
+                        0.5f to "0.5x 慢",
+                        0.75f to "0.75x 标",
+                        1.0f to "1.0x 全"
+                    )
+                    gears.forEach { (coeff, title) ->
+                        val selected = abs(selectedSpeedGear - coeff) < 0.01f
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectSpeedGear(coeff) },
+                            label = {
+                                Text(
+                                    text = title,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(32.dp),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = CockpitColors.PrimaryCyan.copy(alpha = 0.22f),
+                                selectedLabelColor = CockpitColors.PrimaryCyan
+                            )
+                        )
+                    }
+                }
+
+                // Light mode selector 2..8
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.LightMode,
+                        contentDescription = null,
+                        tint = CockpitColors.Amber,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "底盘灯效 (w2 ~ w8)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = CockpitColors.TextSecondary
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    (2..8).forEach { mode ->
+                        val selected = selectedLightMode == mode
+                        Surface(
+                            onClick = { onSelectLightMode(mode) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(30.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (selected) CockpitColors.Amber.copy(alpha = 0.22f) else CockpitColors.SurfaceElevated,
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) CockpitColors.Amber else CockpitColors.Border
+                            )
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "w$mode",
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) CockpitColors.Amber else CockpitColors.TextSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Pinned Dance + Emergency Stop always visible without scrolling
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilledTonalButton(
+                    onClick = onDanceClick,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = CockpitColors.SurfaceElevated,
+                        contentColor = CockpitColors.PrimaryCyan
+                    )
+                ) {
+                    Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("跳舞", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+
+                Button(
+                    onClick = onEmergencyStop,
+                    modifier = Modifier
+                        .weight(1.3f)
+                        .height(42.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CockpitColors.Crimson,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Icon(Icons.Rounded.StopCircle, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("急停 STOP", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusPill(
+    label: String,
+    accentColor: Color,
+    leadingDot: Boolean,
+    onClick: (() -> Unit)? = null
+) {
+    Surface(
+        onClick = { onClick?.invoke() },
+        enabled = onClick != null,
+        shape = RoundedCornerShape(8.dp),
+        color = accentColor.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (leadingDot) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .background(accentColor, CircleShape)
+                )
+            }
+            Text(
+                text = label,
+                color = accentColor,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun TelemetryBadge(
+    icon: ImageVector,
+    text: String,
+    accent: Color
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = CockpitColors.SurfaceElevated
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(12.dp)
+            )
+            Text(
+                text = text,
+                color = CockpitColors.TextPrimary,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}

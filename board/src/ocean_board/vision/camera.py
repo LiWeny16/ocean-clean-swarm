@@ -1,0 +1,213 @@
+from __future__ import annotations
+
+import logging
+import math
+import time
+from dataclasses import dataclass
+from typing import Protocol
+
+import cv2
+import numpy as np
+
+from ocean_board.config import CameraConfig
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class FramePacket:
+    color_bgr: np.ndarray
+    depth_mm: np.ndarray | None
+    timestamp: float
+    backend: str
+
+
+class CameraBackend(Protocol):
+    def start(self) -> None: ...
+    def read(self) -> FramePacket | None: ...
+    def stop(self) -> None: ...
+
+
+class OrbbecGemini335Backend:
+    """Orbbec Gemini 335 RGB+Depth capture via pyorbbecsdk2 / pyorbbecsdk."""
+
+    def __init__(self, cfg: CameraConfig) -> None:
+        self._cfg = cfg
+        self._pipeline: object | None = None
+        self._ob = None
+
+    def start(self) -> None:
+        try:
+            import pyorbbecsdk as ob  # type: ignore[import-not-found]
+        except ImportError:
+            import pyorbbecsdk2 as ob  # type: ignore[import-not-found]
+
+        self._ob = ob
+        pipeline = ob.Pipeline()
+        config = ob.Config()
+
+        color_profiles = pipeline.get_stream_profile_list(ob.OBSensorType.COLOR_SENSOR)
+        color_profile = color_profiles.get_video_stream_profile(
+            self._cfg.width, self._cfg.height, ob.OBFormat.BGR, self._cfg.fps
+        )
+        config.enable_stream(color_profile)
+
+        try:
+            depth_profiles = pipeline.get_stream_profile_list(ob.OBSensorType.DEPTH_SENSOR)
+            depth_profile = depth_profiles.get_default_video_stream_profile()
+            config.enable_stream(depth_profile)
+        except Exception as exc:
+            logger.warning("Gemini 335 depth stream unavailable, continuing with RGB only: %s", exc)
+
+        pipeline.start(config)
+        self._pipeline = pipeline
+        logger.info("Orbbec Gemini 335 started (%dx%d@%dfps)", self._cfg.width, self._cfg.height, self._cfg.fps)
+
+    def read(self) -> FramePacket | None:
+        if self._pipeline is None:
+            return None
+        frames = self._pipeline.wait_for_frames(100)  # type: ignore[attr-defined]
+        if frames is None:
+            return None
+        color_frame = frames.get_color_frame()
+        if color_frame is None:
+            return None
+
+        w = color_frame.get_width()
+        h = color_frame.get_height()
+        data = np.asanyarray(color_frame.get_data())
+        color_bgr = data.reshape((h, w, 3)).copy()
+
+        depth_mm = None
+        depth_frame = frames.get_depth_frame()
+        if depth_frame is not None:
+            dw, dh = depth_frame.get_width(), depth_frame.get_height()
+            raw_depth = np.frombuffer(depth_frame.get_data(), dtype=np.uint16).reshape((dh, dw))
+            depth_mm = (raw_depth.astype(np.float32) * depth_frame.get_depth_scale()).astype(np.uint16)
+
+        return FramePacket(
+            color_bgr=color_bgr,
+            depth_mm=depth_mm,
+            timestamp=time.monotonic(),
+            backend="orbbec",
+        )
+
+    def stop(self) -> None:
+        if self._pipeline is not None:
+            try:
+                self._pipeline.stop()  # type: ignore[attr-defined]
+            finally:
+                self._pipeline = None
+
+
+class OpenCVUvcBackend:
+    """Fallback UVC RGB capture via OpenCV."""
+
+    def __init__(self, cfg: CameraConfig) -> None:
+        self._cfg = cfg
+        self._cap: cv2.VideoCapture | None = None
+
+    def start(self) -> None:
+        cap = cv2.VideoCapture(self._cfg.device_index)
+        if not cap.isOpened():
+            raise RuntimeError(f"Cannot open OpenCV video device {self._cfg.device_index}")
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, self._cfg.width)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self._cfg.height)
+        cap.set(cv2.CAP_PROP_FPS, self._cfg.fps)
+        self._cap = cap
+        logger.info("OpenCV UVC camera started (index=%d)", self._cfg.device_index)
+
+    def read(self) -> FramePacket | None:
+        if self._cap is None:
+            return None
+        ok, frame = self._cap.read()
+        if not ok or frame is None:
+            return None
+        return FramePacket(
+            color_bgr=frame,
+            depth_mm=None,
+            timestamp=time.monotonic(),
+            backend="opencv",
+        )
+
+    def stop(self) -> None:
+        if self._cap is not None:
+            self._cap.release()
+            self._cap = None
+
+
+class MockArenaBackend:
+    """Synthetic overhead arena generator with real ArUco tags for offline development."""
+
+    def __init__(self, cfg: CameraConfig) -> None:
+        self._cfg = cfg
+        self._t0 = time.monotonic()
+        self._dict = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, cfg.aruco_dict))
+
+    def start(self) -> None:
+        logger.info("Mock overhead camera started (%dx%d)", self._cfg.width, self._cfg.height)
+
+    def _paste_marker(self, canvas: np.ndarray, marker_id: int, cx: int, cy: int, size: int = 44) -> None:
+        marker = cv2.aruco.generateImageMarker(self._dict, marker_id, size)
+        bgr = cv2.cvtColor(marker, cv2.COLOR_GRAY2BGR)
+        pad = 6
+        bordered = cv2.copyMakeBorder(bgr, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=(255, 255, 255))
+        h, w = bordered.shape[:2]
+        x0, y0 = max(0, cx - w // 2), max(0, cy - h // 2)
+        x1, y1 = min(canvas.shape[1], x0 + w), min(canvas.shape[0], y0 + h)
+        canvas[y0:y1, x0:x1] = bordered[: y1 - y0, : x1 - x0]
+
+    def read(self) -> FramePacket:
+        h, w = self._cfg.height, self._cfg.width
+        canvas = np.full((h, w, 3), 235, dtype=np.uint8)
+        # Corner markers 10..13
+        margin = 60
+        self._paste_marker(canvas, 10, margin, h - margin, 48)
+        self._paste_marker(canvas, 11, w - margin, h - margin, 48)
+        self._paste_marker(canvas, 12, w - margin, margin, 48)
+        self._paste_marker(canvas, 13, margin, margin, 48)
+
+        # Synthetic cars A1..A5
+        t = time.monotonic() - self._t0
+        for idx in range(5):
+            cx = int(w * (0.2 + 0.15 * idx) + 30 * math.sin(t + idx))
+            cy = int(h * 0.55 + 25 * math.cos(t * 0.8 + idx))
+            self._paste_marker(canvas, idx + 1, cx, cy, 40)
+
+        return FramePacket(
+            color_bgr=canvas,
+            depth_mm=None,
+            timestamp=time.monotonic(),
+            backend="mock",
+        )
+
+    def stop(self) -> None:
+        pass
+
+
+def create_camera(cfg: CameraConfig) -> CameraBackend:
+    if cfg.backend == "orbbec":
+        cam = OrbbecGemini335Backend(cfg)
+        cam.start()
+        return cam
+    if cfg.backend == "opencv":
+        cam = OpenCVUvcBackend(cfg)
+        cam.start()
+        return cam
+    if cfg.backend == "mock":
+        cam = MockArenaBackend(cfg)
+        cam.start()
+        return cam
+
+    # auto fallback chain: Orbbec Gemini 335 -> OpenCV UVC -> Mock
+    for cls in (OrbbecGemini335Backend, OpenCVUvcBackend):
+        try:
+            cam = cls(cfg)
+            cam.start()
+            return cam
+        except Exception as exc:
+            logger.info("Camera backend %s unavailable (%s); trying next", cls.__name__, exc)
+
+    cam = MockArenaBackend(cfg)
+    cam.start()
+    return cam

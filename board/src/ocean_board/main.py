@@ -1,0 +1,70 @@
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import signal
+import sys
+
+from ocean_board.config import load_config
+from ocean_board.game.engine import GameEngine
+from ocean_board.hub.arm_bridge import ArmBridge
+from ocean_board.hub.fleet_manager import FleetManager
+from ocean_board.hub.ws_server import HubWsServer
+from ocean_board.vision.camera import create_camera
+
+
+async def run_controller(config_path: str | None, camera_override: str | None) -> None:
+    cfg = load_config(config_path)
+    if camera_override:
+        cfg.camera.backend = camera_override  # type: ignore[assignment]
+
+    camera = create_camera(cfg.camera)
+    fleet = FleetManager(cfg)
+    arm_bridge = ArmBridge(cfg)
+    engine = GameEngine(cfg, camera, fleet, arm_bridge)
+    hub = HubWsServer(cfg, fleet, arm_bridge, state_provider=engine.build_arena_state)
+
+    stop_event = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, stop_event.set)
+        except NotImplementedError:
+            pass
+
+    await hub.start()
+    try:
+        await engine.run(hub, stop_event)
+    finally:
+        await fleet.send_estop_all()
+        await arm_bridge.estop_all()
+        await hub.stop()
+        camera.stop()
+
+
+def cli() -> None:
+    parser = argparse.ArgumentParser(description="Ocean Clean Swarm RDK S100 Master Controller")
+    parser.add_argument("--config", type=str, default=None, help="Path to arena.yaml")
+    parser.add_argument(
+        "--camera",
+        choices=["auto", "orbbec", "opencv", "mock"],
+        default=None,
+        help="Override camera backend",
+    )
+    parser.add_argument("--log-level", default="INFO", help="Logging level (INFO, DEBUG, ...)")
+    args = parser.parse_args()
+
+    logging.basicConfig(
+        level=getattr(logging, args.log_level.upper(), logging.INFO),
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
+
+    try:
+        asyncio.run(run_controller(args.config, args.camera))
+    except KeyboardInterrupt:
+        sys.exit(0)
+
+
+if __name__ == "__main__":
+    cli()

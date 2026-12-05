@@ -1,0 +1,245 @@
+package com.digua.sparkbotrc.server
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlin.math.roundToInt
+
+/**
+ * Portable JSON protocol definitions for SparkBot Tank remote control & telemetry.
+ * Strictly independent of Android UI/Context so the server module can be reused on JVM/PC.
+ */
+object TankProtocol {
+    const val DEFAULT_WS_PORT = 8765
+    const val DEFAULT_UDP_DISCOVER_PORT = 8766
+    const val DEFAULT_RDK_HUB_HOST = "192.168.1.221"
+    const val DISCOVER_REQUEST_MAGIC = "SPARKBOT_DISCOVER"
+
+    val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        explicitNulls = false
+    }
+
+    @Serializable
+    data class MoveCommand(
+        val type: String = "move",
+        val x: Float,
+        val y: Float
+    )
+
+    @Serializable
+    data class DanceCommand(
+        val type: String = "dance"
+    )
+
+    @Serializable
+    data class LightCommand(
+        val type: String = "light",
+        val mode: Int
+    )
+
+    @Serializable
+    data class SpeedCommand(
+        val type: String = "speed",
+        val coeff: Float
+    )
+
+    @Serializable
+    data class MotorConfigCommand(
+        val type: String = "motor_config",
+        @SerialName("left_invert") val leftInvert: Boolean,
+        @SerialName("right_invert") val rightInvert: Boolean,
+        @SerialName("swap_lr") val swapLr: Boolean
+    )
+
+    @Serializable
+    data class SetWifiCommand(
+        val type: String = "set_wifi",
+        val ssid: String,
+        val password: String,
+        @SerialName("server_host") val serverHost: String = "auto",
+        @SerialName("server_port") val serverPort: Int = DEFAULT_WS_PORT,
+        val reboot: Boolean = true
+    )
+
+    @Serializable
+    data class PingCommand(
+        val type: String = "ping",
+        val ts: Long
+    )
+
+    @Serializable
+    data class DiscoverAck(
+        val type: String = "discover_ack",
+        @SerialName("ws_port") val wsPort: Int
+    )
+
+    sealed interface InboundMessage
+
+    @Serializable
+    data class Telemetry(
+        val type: String = "telemetry",
+        val version: String = "",
+        val board: String = "",
+        val mac: String = "",
+        val ssid: String = "",
+        val rssi: Int = 0,
+        val ip: String = "",
+        @SerialName("free_sram") val freeSram: Long = 0,
+        @SerialName("battery_pct") val batteryPct: Int = -1,
+        val charging: Boolean = false,
+        @SerialName("chassis_online") val chassisOnline: Boolean = false,
+        @SerialName("light_mode") val lightMode: Int = 2,
+        @SerialName("motor_cfg") val motorCfg: Int = 2,
+        @SerialName("uptime_s") val uptimeS: Long = 0
+    ) : InboundMessage
+
+    @Serializable
+    data class ConfigAck(
+        val type: String = "config_ack",
+        val ok: Boolean = false,
+        val message: String = ""
+    ) : InboundMessage
+
+    @Serializable
+    data class Pong(
+        val type: String = "pong",
+        val ts: Long = 0
+    ) : InboundMessage
+
+    @Serializable
+    data class BindCarCommand(
+        val type: String = "bind_car",
+        @SerialName("car_id") val carId: String,
+        @SerialName("client_name") val clientName: String = "android-app"
+    )
+
+    @Serializable
+    data class EstopCommand(
+        val type: String = "estop",
+        @SerialName("car_id") val carId: String = ""
+    )
+
+    @Serializable
+    data class BindAck(
+        val type: String = "bind_ack",
+        val ok: Boolean = false,
+        @SerialName("car_id") val carId: String = "",
+        val message: String = ""
+    ) : InboundMessage
+
+    @Serializable
+    data class ArenaScores(
+        @SerialName("A") val a: Int = 0,
+        @SerialName("B") val b: Int = 0,
+        @SerialName("C") val c: Int = 0,
+        val total: Int = 0
+    )
+
+    @Serializable
+    data class ArenaCarPose(
+        val x: Float = 0f,
+        val y: Float = 0f,
+        @SerialName("yaw_deg") val yawDeg: Float = 0f,
+        val visible: Boolean = false
+    )
+
+    @Serializable
+    data class ArenaCarSnapshot(
+        val role: String = "player",
+        val online: Boolean = false,
+        val mac: String = "",
+        val ip: String = "",
+        @SerialName("battery_pct") val batteryPct: Int = -1,
+        val charging: Boolean = false,
+        val rssi: Int = 0,
+        val locked: Boolean = false,
+        val pose: ArenaCarPose = ArenaCarPose()
+    )
+
+    @Serializable
+    data class ArenaState(
+        val type: String = "arena_state",
+        val ts: Double = 0.0,
+        @SerialName("match_state") val matchState: String = "running",
+        val scores: ArenaScores = ArenaScores(),
+        @SerialName("bound_car") val boundCar: String? = null,
+        val cars: Map<String, ArenaCarSnapshot> = emptyMap()
+    ) : InboundMessage
+
+    private fun round2(value: Float): Float {
+        if (!value.isFinite()) return 0f
+        return (value * 100f).roundToInt() / 100f
+    }
+
+    fun encodeMove(x: Float, y: Float): String {
+        val safeX = if (x.isFinite()) x.coerceIn(-1f, 1f) else 0f
+        val safeY = if (y.isFinite()) y.coerceIn(-1f, 1f) else 0f
+        return json.encodeToString(MoveCommand(x = round2(safeX), y = round2(safeY)))
+    }
+
+    fun encodeDance(): String = json.encodeToString(DanceCommand())
+
+    fun encodeLight(mode: Int): String =
+        json.encodeToString(LightCommand(mode = mode.coerceIn(2, 8)))
+
+    fun encodeSpeed(coeff: Float): String {
+        val safeCoeff = if (coeff.isFinite()) coeff.coerceIn(0.2f, 1.0f) else 0.5f
+        return json.encodeToString(SpeedCommand(coeff = round2(safeCoeff)))
+    }
+
+    fun encodeMotorConfig(leftInvert: Boolean, rightInvert: Boolean, swapLr: Boolean): String =
+        json.encodeToString(
+            MotorConfigCommand(
+                leftInvert = leftInvert,
+                rightInvert = rightInvert,
+                swapLr = swapLr
+            )
+        )
+
+    fun encodeSetWifi(
+        ssid: String,
+        password: String,
+        serverHost: String = "auto",
+        serverPort: Int = DEFAULT_WS_PORT,
+        reboot: Boolean = true
+    ): String = json.encodeToString(
+        SetWifiCommand(
+            ssid = ssid,
+            password = password,
+            serverHost = serverHost.ifBlank { "auto" },
+            serverPort = serverPort.coerceIn(1, 65535),
+            reboot = reboot
+        )
+    )
+
+    fun encodePing(tsMillis: Long): String = json.encodeToString(PingCommand(ts = tsMillis))
+
+    fun encodeBindCar(carId: String, clientName: String = "android-app"): String =
+        json.encodeToString(BindCarCommand(carId = carId, clientName = clientName))
+
+    fun encodeEstop(carId: String): String =
+        json.encodeToString(EstopCommand(carId = carId))
+
+    fun encodeDiscoverAck(wsPort: Int): String =
+        json.encodeToString(DiscoverAck(wsPort = wsPort))
+
+    fun decodeInbound(raw: String): InboundMessage? {
+        return runCatching {
+            val element = json.parseToJsonElement(raw)
+            val type = element.jsonObject["type"]?.jsonPrimitive?.content ?: return null
+            when (type) {
+                "telemetry" -> json.decodeFromJsonElement(Telemetry.serializer(), element)
+                "config_ack" -> json.decodeFromJsonElement(ConfigAck.serializer(), element)
+                "pong" -> json.decodeFromJsonElement(Pong.serializer(), element)
+                "bind_ack" -> json.decodeFromJsonElement(BindAck.serializer(), element)
+                "arena_state" -> json.decodeFromJsonElement(ArenaState.serializer(), element)
+                else -> null
+            }
+        }.getOrNull()
+    }
+}

@@ -1,0 +1,75 @@
+# Ocean Clean Swarm - RDK S100 (192.168.1.221) 主控配置文件
+
+network:
+  rdk_ip: "192.168.1.221"
+  gateway_ip: "192.168.1.1"
+  wifi_ssid: "OpenNet-2.4G"
+  ws_host: "0.0.0.0"
+  ws_port: 8765
+  udp_discover_port: 8766
+
+camera:
+  # auto: 优先尝试 Gemini 335 (pyorbbecsdk2)，其次 UVC OpenCV，都不可用则降级 mock
+  backend: "auto"
+  device_index: 0
+  width: 1280
+  height: 720
+  fps: 30
+  aruco_dict: "DICT_4X4_50"
+  marker_size_m: 0.02
+
+arena:
+  width_m: 2.0
+  height_m: 1.5
+  # 场地四角标定 ArUco ID: [左下(0,0), 右下(W,0), 右上(W,H), 左上(0,H)]
+  corner_marker_ids: [10, 11, 12, 13]
+  zones:
+    A:
+      trash_type: "plastic"
+      points_awarded: 10
+      # 多边形顶点 [[x, y], ...] 单位: 米
+      polygon: [[0.10, 1.05], [0.55, 1.05], [0.55, 1.45], [0.10, 1.45]]
+    B:
+      trash_type: "metal"
+      points_awarded: 15
+      polygon: [[0.78, 1.05], [1.22, 1.05], [1.22, 1.45], [0.78, 1.45]]
+    C:
+      trash_type: "hazardous"
+      points_awarded: 20
+      polygon: [[1.45, 1.05], [1.90, 1.05], [1.90, 1.45], [1.45, 1.45]]
+
+cars:
+  # 5 台同固件 ESP32 SparkBot；填入实际 MAC 地址后可免刷机自动绑定固定 ID
+  A1:
+    role: "player"
+    marker_id: 1
+    mac: ""
+  A2:
+    role: "player"
+    marker_id: 2
+    mac: ""
+  A3:
+    role: "player"
+    marker_id: 3
+    mac: ""
+  A4:
+    role: "player"
+    marker_id: 4
+    mac: ""
+  A5:
+    role: "ai_bot"
+    marker_id: 5
+    mac: ""
+
+arms:
+  # hub: 机械臂端主动连入 ws://192.168.1.221:8765/ws/arm (默认推荐)
+  # client: 如机械臂端自建 WS Server，可填入 endpoint_uri 让 RDK 主动去连
+  mode: "hub"
+  endpoints:
+    piper_x: ""
+    a03: ""
+
+game:
+  loop_hz: 15.0
+  state_broadcast_hz: 8.0
+  player_cmd_timeout_s: 0.8
