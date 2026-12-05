@@ -12,9 +12,11 @@ network:
   car_send_timeout_s: 0.35
 
 camera:
-  # auto: 优先尝试 Gemini 335 (pyorbbecsdk2)，其次 UVC OpenCV，都不可用则降级 mock
+  # auto 启动 Gemini SDK 或 UVC。相机断开时 Hub 继续服务。
   backend: "auto"
   device_index: 0
+  # 实机可指定 /dev/v4l/by-id/ 下的彩色节点。
+  device_path: null
   width: 1280
   height: 720
   fps: 30

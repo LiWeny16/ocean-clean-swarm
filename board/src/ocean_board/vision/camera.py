@@ -101,28 +101,50 @@ class OrbbecGemini335Backend:
 
 
 class OpenCVUvcBackend:
-    """Fallback UVC RGB capture via OpenCV."""
+    """UVC capture with a stable device path and bounded retries."""
 
     def __init__(self, cfg: CameraConfig) -> None:
         self._cfg = cfg
+        self._device = cfg.device_path or cfg.device_index
         self._cap: cv2.VideoCapture | None = None
+        self._retry_at = 0.0
 
     def start(self) -> None:
-        cap = cv2.VideoCapture(self._cfg.device_index)
+        self._retry_at = time.monotonic() + 5.0
+        cap = cv2.VideoCapture(self._device)
         if not cap.isOpened():
-            raise RuntimeError(f"Cannot open OpenCV video device {self._cfg.device_index}")
+            cap.release()
+            raise RuntimeError(f"Cannot open OpenCV video device {self._device}")
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, self._cfg.width)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self._cfg.height)
         cap.set(cv2.CAP_PROP_FPS, self._cfg.fps)
         self._cap = cap
-        logger.info("OpenCV UVC camera started (index=%d)", self._cfg.device_index)
+        logger.info("OpenCV UVC camera started (device=%s)", self._device)
 
     def read(self) -> FramePacket | None:
-        if self._cap is None:
+        if self._cap is None and time.monotonic() >= self._retry_at:
+            try:
+                self.start()
+            except (RuntimeError, cv2.error):
+                return None
+        cap = self._cap
+        if cap is None:
             return None
-        ok, frame = self._cap.read()
+
+        ok, frame = cap.read()
         if not ok or frame is None:
+            self.stop()
+            self._retry_at = time.monotonic() + 5.0
             return None
+        if frame.dtype != np.uint8:
+            return None
+        if frame.ndim == 2 or (frame.ndim == 3 and frame.shape[2] == 1):
+            frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
+        elif frame.ndim != 3 or frame.shape[2] not in (3, 4):
+            return None
+        elif frame.shape[2] == 4:
+            frame = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
+
         return FramePacket(
             color_bgr=frame,
             depth_mm=None,
@@ -209,15 +231,16 @@ def create_camera(cfg: CameraConfig) -> CameraBackend:
         cam.start()
         return cam
 
-    # auto fallback chain: Orbbec Gemini 335 -> OpenCV UVC -> Mock
-    for cls in (OrbbecGemini335Backend, OpenCVUvcBackend):
-        try:
-            cam = cls(cfg)
-            cam.start()
-            return cam
-        except Exception as exc:
-            logger.info("Camera backend %s unavailable (%s); trying next", cls.__name__, exc)
+    try:
+        orbbec = OrbbecGemini335Backend(cfg)
+        orbbec.start()
+        return orbbec
+    except Exception as exc:
+        logger.info("Gemini SDK camera unavailable (%s); trying UVC", exc)
 
-    cam = MockArenaBackend(cfg)
-    cam.start()
-    return cam
+    uvc = OpenCVUvcBackend(cfg)
+    try:
+        uvc.start()
+    except (RuntimeError, cv2.error) as exc:
+        logger.warning("Live camera unavailable (%s); continuing while UVC reconnects", exc)
+    return uvc

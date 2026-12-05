@@ -27,6 +27,7 @@ class NetworkConfig(BaseModel):
 class CameraConfig(BaseModel):
     backend: Literal["auto", "orbbec", "opencv", "mock"] = "auto"
     device_index: int = 0
+    device_path: str | None = None
     width: int = 1280
     height: int = 720
     fps: int = 30

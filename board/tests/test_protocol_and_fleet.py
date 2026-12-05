@@ -231,3 +231,55 @@ async def test_open_play_feeds_all_phones_and_welcomes_each_new_captain() -> Non
     await asyncio.gather(*hub._command_tasks)
     assert json.loads(second.ws.sent[-1])["ok"]
     assert fleet.snapshot()["A3"]["claimed_by"] == "phone-2"
+
+
+def test_uvc_uses_device_path_and_filters_depth_frames(monkeypatch) -> None:
+    import numpy as np
+    from ocean_board.vision import camera
+
+    cfg = load_config().camera
+    cfg.device_path = "/dev/v4l/by-id/arena-rgb"
+    frames = iter((np.zeros((8, 8), dtype=np.uint16), np.full((8, 8), 110, dtype=np.uint8)))
+
+    class Capture:
+        def isOpened(self):
+            return True
+
+        def set(self, *_args):
+            return True
+
+        def read(self):
+            return True, next(frames)
+
+    def capture(device):
+        assert device == cfg.device_path
+        return Capture()
+
+    monkeypatch.setattr(camera.cv2, "VideoCapture", capture)
+    backend = camera.OpenCVUvcBackend(cfg)
+    backend.start()
+    assert backend.read() is None
+    packet = backend.read()
+    assert packet.color_bgr.shape == (8, 8, 3)
+    assert (packet.color_bgr == 110).all()
+
+
+def test_auto_camera_waits_for_hardware_without_mock_coordinates(monkeypatch) -> None:
+    from ocean_board.vision import camera
+
+    class OfflineCapture:
+        def isOpened(self):
+            return False
+
+        def release(self):
+            pass
+
+    def sdk_unavailable(_camera):
+        raise ImportError("Gemini SDK not installed")
+
+    monkeypatch.setattr(camera.OrbbecGemini335Backend, "start", sdk_unavailable)
+    monkeypatch.setattr(camera.cv2, "VideoCapture", lambda _device: OfflineCapture())
+    cfg = load_config().camera
+    cfg.backend = "auto"
+    backend = camera.create_camera(cfg)
+    assert backend.read() is None
