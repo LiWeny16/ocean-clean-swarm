@@ -35,7 +35,8 @@ class HubWsClient {
     private var connectLoopJob: Job? = null
     private var desiredHost: String = TankProtocol.DEFAULT_RDK_HUB_HOST
     private var desiredPort: Int = TankProtocol.DEFAULT_WS_PORT
-    private var desiredCarId: String = "A1"
+    private var desiredCarId: String = ""
+    val clientIdTag: String = "app-${(android.os.Build.MODEL ?: "phone").take(10).replace(" ", "")}"
 
     @Volatile
     private var lastInboundAtMs: Long = 0L
@@ -107,10 +108,10 @@ class HubWsClient {
         }
     }
 
-    fun start(host: String, port: Int, carId: String) {
+    fun start(host: String, port: Int, carId: String = "") {
         val cleanHost = host.trim().ifEmpty { TankProtocol.DEFAULT_RDK_HUB_HOST }
         val cleanPort = port.coerceIn(1, 65535)
-        val cleanCar = carId.trim().uppercase().ifEmpty { "A1" }
+        val cleanCar = carId.trim().uppercase()
 
         synchronized(lock) {
             val endpointChanged = (cleanHost != desiredHost || cleanPort != desiredPort)
@@ -120,8 +121,8 @@ class HubWsClient {
 
             if (endpointChanged) {
                 disconnectLocked()
-            } else if (_hubConnected.value) {
-                sendRaw(TankProtocol.encodeBindCar(desiredCarId))
+            } else if (_hubConnected.value && desiredCarId.isNotEmpty()) {
+                sendRaw(TankProtocol.encodeBindCar(desiredCarId, clientIdTag))
             }
 
             if (connectLoopJob?.isActive == true) return
@@ -146,13 +147,22 @@ class HubWsClient {
     }
 
     fun selectCar(carId: String) {
-        val cleanCar = carId.trim().uppercase().ifEmpty { "A1" }
+        val cleanCar = carId.trim().uppercase()
         synchronized(lock) {
             desiredCarId = cleanCar
         }
         if (_hubConnected.value) {
-            sendRaw(TankProtocol.encodeBindCar(cleanCar))
+            if (cleanCar.isNotEmpty()) {
+                sendRaw(TankProtocol.encodeBindCar(cleanCar, clientIdTag))
+            } else {
+                sendRaw(TankProtocol.encodeUnbindCar())
+                _boundCarOnline.value = false
+            }
         }
+    }
+
+    fun unbindCar() {
+        selectCar("")
     }
 
     fun stop() {
@@ -172,7 +182,9 @@ class HubWsClient {
                 override fun onOpen(handshakedata: ServerHandshake?) {
                     lastInboundAtMs = System.currentTimeMillis()
                     _hubConnected.value = true
-                    send(TankProtocol.encodeBindCar(desiredCarId))
+                    if (desiredCarId.isNotEmpty()) {
+                        send(TankProtocol.encodeBindCar(desiredCarId, clientIdTag))
+                    }
                 }
 
                 override fun onMessage(message: String?) {

@@ -119,6 +119,17 @@ class TankProtocolTest {
     }
 
     @Test
+    fun `encodeBindCar and encodeUnbindCar produce valid commands`() {
+        val bindObj = TankProtocol.json.parseToJsonElement(TankProtocol.encodeBindCar("a2", "phone-2")).jsonObject
+        assertEquals("bind_car", bindObj["type"]?.jsonPrimitive?.content)
+        assertEquals("A2", bindObj["car_id"]?.jsonPrimitive?.content)
+        assertEquals("phone-2", bindObj["client_name"]?.jsonPrimitive?.content)
+
+        val unbindObj = TankProtocol.json.parseToJsonElement(TankProtocol.encodeUnbindCar()).jsonObject
+        assertEquals("unbind_car", unbindObj["type"]?.jsonPrimitive?.content)
+    }
+
+    @Test
     fun `decodeInbound handles unknown or malformed json safely`() {
         assertNull(TankProtocol.decodeInbound("not-json"))
         assertNull(TankProtocol.decodeInbound("""{"type":"unknown_msg"}"""))

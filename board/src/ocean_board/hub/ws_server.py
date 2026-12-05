@@ -203,6 +203,13 @@ class HubWsServer:
             )
             return
 
+        if msg_type == "unbind_car":
+            if session.bound_car_id:
+                await self._fleet.send_stop(session.bound_car_id)
+                self._fleet.set_claimed_by(session.bound_car_id, "")
+                session.bound_car_id = None
+            return
+
         if msg_type == "ping":
             await session.ws.send(json.dumps({"type": "pong", "ts": raw.get("ts", 0)}))
             return

@@ -165,6 +165,7 @@ object TankProtocol {
         val score: Int = 0,
         @SerialName("plastic_count") val plasticCount: Int = 0,
         @SerialName("net_count") val netCount: Int = 0,
+        @SerialName("claimed_by") val claimedBy: String = "",
         val pose: ArenaCarPose = ArenaCarPose()
     )
 
@@ -243,7 +244,9 @@ object TankProtocol {
     fun encodePing(tsMillis: Long): String = json.encodeToString(PingCommand(ts = tsMillis))
 
     fun encodeBindCar(carId: String, clientName: String = "android-app"): String =
-        json.encodeToString(BindCarCommand(carId = carId, clientName = clientName))
+        json.encodeToString(BindCarCommand(carId = carId.trim().uppercase(), clientName = clientName))
+
+    fun encodeUnbindCar(): String = """{"type":"unbind_car"}"""
 
     fun encodeEstop(carId: String): String =
         json.encodeToString(EstopCommand(carId = carId))

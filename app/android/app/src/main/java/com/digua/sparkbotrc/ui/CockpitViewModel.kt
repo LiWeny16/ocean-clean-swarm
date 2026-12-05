@@ -54,6 +54,13 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     val matchState: StateFlow<String> = hubClient.matchState
     val matchRemainingS: StateFlow<Float> = hubClient.matchRemainingS
     val leaderboard: StateFlow<List<TankProtocol.LeaderboardEntry>> = hubClient.leaderboard
+    val myClientId: String get() = hubClient.clientIdTag
+
+    private val _boardedCarId = MutableStateFlow<String?>(null)
+    val boardedCarId: StateFlow<String?> = _boardedCarId.asStateFlow()
+
+    private val _previewCarId = MutableStateFlow<String?>(null)
+    val previewCarId: StateFlow<String?> = _previewCarId.asStateFlow()
 
     val serverStatus: StateFlow<ServerStatus> = wsServer.serverStatus
     val clientConnected: StateFlow<Boolean> = wsServer.clientConnected
@@ -107,7 +114,8 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             val initial = settingsRepo.settingsFlow.first()
             if (initial.hubMode) {
-                hubClient.start(initial.hubHost, initial.hubPort, initial.selectedCarId)
+                // Start in Island Harbor lobby without auto-binding until player picks their own ship.
+                hubClient.start(initial.hubHost, initial.hubPort, "")
             } else {
                 TankServerRuntime.startAutoIfEnabled(
                     appContext = getApplication(),
@@ -175,10 +183,35 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
 
     fun selectCarId(carId: String) {
         val clean = carId.trim().uppercase()
+        _previewCarId.value = clean
         viewModelScope.launch {
             settingsRepo.updateSelectedCarId(clean)
             if (settings.value.hubMode) {
                 hubClient.selectCar(clean)
+            }
+        }
+    }
+
+    fun boardShip(carId: String) {
+        val clean = carId.trim().uppercase()
+        if (clean.isEmpty()) return
+        _previewCarId.value = clean
+        _boardedCarId.value = clean
+        viewModelScope.launch {
+            settingsRepo.updateSelectedCarId(clean)
+            if (settings.value.hubMode) {
+                hubClient.selectCar(clean)
+            }
+        }
+    }
+
+    fun returnToDock() {
+        emergencyStop()
+        _boardedCarId.value = null
+        _previewCarId.value = null
+        viewModelScope.launch(wsTxDispatcher) {
+            if (settings.value.hubMode) {
+                hubClient.unbindCar()
             }
         }
     }
@@ -193,7 +226,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     fun onAppResumed() {
         val cfg = settings.value
         if (cfg.hubMode && !hubConnected.value) {
-            hubClient.start(cfg.hubHost, cfg.hubPort, cfg.selectedCarId)
+            hubClient.start(cfg.hubHost, cfg.hubPort, _boardedCarId.value ?: _previewCarId.value.orEmpty())
         }
     }
 

@@ -22,9 +22,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Anchor
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.DirectionsBoat
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.MusicNote
@@ -32,6 +35,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,10 +48,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,7 +86,7 @@ fun CockpitScreen(
     joystickXY: Pair<Float, Float>,
     selectedSpeedGear: Float,
     selectedLightMode: Int,
-    onSelectCarId: (String) -> Unit,
+    onBackToDock: () -> Unit,
     onReconnectHub: () -> Unit,
     onThrottleChanged: (Float) -> Unit,
     onSteerChanged: (Float) -> Unit,
@@ -90,16 +100,29 @@ fun CockpitScreen(
     onRetryServer: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
-    Surface(
+    val context = LocalContext.current
+    val boundSnapshot = arenaCars[selectedCarId]
+    val penaltyState = boundSnapshot?.penaltyState ?: "NORMAL"
+
+    var prevPenalty by remember { mutableStateOf(penaltyState) }
+    LaunchedEffect(penaltyState) {
+        if (penaltyState == "PENALTY" && prevPenalty != "PENALTY") {
+            GameHaptics.penaltyAlert(context)
+        }
+        prevPenalty = penaltyState
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(CockpitColors.Background)
-            .safeDrawingPadding(),
-        color = CockpitColors.Background
     ) {
+        OceanIslandBackdrop()
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .safeDrawingPadding()
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
@@ -117,11 +140,48 @@ fun CockpitScreen(
                 clientAddress = clientAddress,
                 telemetry = telemetry,
                 rttMs = rttMs,
-                onSelectCarId = onSelectCarId,
+                onBackToDock = {
+                    GameHaptics.helmTick(context)
+                    onBackToDock()
+                },
                 onReconnectHub = onReconnectHub,
                 onRetryServer = onRetryServer,
                 onOpenSettings = onOpenSettings
             )
+
+            if (penaltyState == "PENALTY" || penaltyState == "RECOVERY") {
+                val isPen = penaltyState == "PENALTY"
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = (if (isPen) CockpitColors.Crimson else CockpitColors.Amber).copy(alpha = 0.24f),
+                    border = BorderStroke(1.dp, if (isPen) CockpitColors.Crimson else CockpitColors.Amber),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Warning,
+                            contentDescription = null,
+                            tint = if (isPen) CockpitColors.Crimson else CockpitColors.Amber,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isPen) {
+                                "触碰漩涡/浮标！地瓜号停机罚时 3 秒（底盘红闪 w9）"
+                            } else {
+                                "低速脱困保护中：限速 50% · 暂不可得分 · 请迅速驶回安全海域（底盘白闪 w10）"
+                            },
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = CockpitColors.TextPrimary
+                        )
+                    }
+                }
+            }
 
             Row(
                 modifier = Modifier
@@ -146,13 +206,34 @@ fun CockpitScreen(
                     joystickXY = joystickXY,
                     selectedSpeedGear = selectedSpeedGear,
                     selectedLightMode = selectedLightMode,
-                    onSelectSpeedGear = onSelectSpeedGear,
-                    onSelectLightMode = onSelectLightMode,
-                    onShakeClick = onShakeClick,
-                    onGameEventClick = onGameEventClick,
-                    onDogReactClick = onDogReactClick,
-                    onDanceClick = onDanceClick,
-                    onEmergencyStop = onEmergencyStop
+                    onSelectSpeedGear = { coeff ->
+                        GameHaptics.helmTick(context)
+                        onSelectSpeedGear(coeff)
+                    },
+                    onSelectLightMode = { mode ->
+                        GameHaptics.helmTick(context)
+                        onSelectLightMode(mode)
+                    },
+                    onShakeClick = {
+                        GameHaptics.actionPulse(context)
+                        onShakeClick()
+                    },
+                    onGameEventClick = { ev, msg ->
+                        GameHaptics.actionPulse(context)
+                        onGameEventClick(ev, msg)
+                    },
+                    onDogReactClick = { ev ->
+                        GameHaptics.actionPulse(context)
+                        onDogReactClick(ev)
+                    },
+                    onDanceClick = {
+                        GameHaptics.actionPulse(context)
+                        onDanceClick()
+                    },
+                    onEmergencyStop = {
+                        GameHaptics.penaltyAlert(context)
+                        onEmergencyStop()
+                    }
                 )
 
                 SteerStickPanel(
@@ -183,13 +264,13 @@ private fun TelemetryBar(
     clientAddress: String?,
     telemetry: TankProtocol.Telemetry?,
     rttMs: Long?,
-    onSelectCarId: (String) -> Unit,
+    onBackToDock: () -> Unit,
     onReconnectHub: () -> Unit,
     onRetryServer: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         color = CockpitColors.Surface,
         border = BorderStroke(1.dp, CockpitColors.Border),
         modifier = Modifier.fillMaxWidth()
@@ -207,39 +288,55 @@ private fun TelemetryBar(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 if (hubMode) {
-                    listOf("A1", "A2", "A3", "A4").forEach { carId ->
-                        val isSelected = selectedCarId == carId
-                        val carOnline = arenaCars[carId]?.online == true
-                        val dotColor = if (carOnline) CockpitColors.Emerald else CockpitColors.TextSecondary
-                        Surface(
-                            onClick = { onSelectCarId(carId) },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isSelected) CockpitColors.PrimaryCyan else CockpitColors.SurfaceElevated,
-                            border = BorderStroke(
-                                1.dp,
-                                if (isSelected) CockpitColors.PrimaryCyan else CockpitColors.Border
-                            )
+                    val shipAccent = DIGUA_PLAYER_FLEET.firstOrNull { it.id == selectedCarId }?.accent ?: CockpitColors.PrimaryCyan
+                    Surface(
+                        onClick = onBackToDock,
+                        shape = RoundedCornerShape(8.dp),
+                        color = CockpitColors.SurfaceElevated,
+                        border = BorderStroke(1.dp, CockpitColors.Border)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .background(
-                                            if (isSelected && carOnline) Color(0xFF004D40) else dotColor,
-                                            CircleShape
-                                        )
-                                )
-                                Text(
-                                    text = carId,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp,
-                                    color = if (isSelected) CockpitColors.Background else CockpitColors.TextPrimary
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "返港",
+                                tint = CockpitColors.TextSecondary,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = "返港换船",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = CockpitColors.TextPrimary
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = shipAccent.copy(alpha = 0.22f),
+                        border = BorderStroke(1.dp, shipAccent)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DirectionsBoat,
+                                contentDescription = null,
+                                tint = shipAccent,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = shipTitleFor(selectedCarId),
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 11.sp,
+                                color = CockpitColors.TextPrimary
+                            )
                         }
                     }
                     val boundSnapshot = arenaCars[selectedCarId]
@@ -252,13 +349,13 @@ private fun TelemetryBar(
                         leadingDot = matchState == "running"
                     )
                     StatusPill(
-                        label = "$selectedCarId ${myScore}分$rankSuffix (总${arenaScores.total})",
-                        accentColor = CockpitColors.PrimaryCyan,
+                        label = "${myScore}分$rankSuffix (总${arenaScores.total})",
+                        accentColor = CockpitColors.SandGold,
                         leadingDot = false
                     )
                     when (boundSnapshot?.penaltyState) {
                         "PENALTY" -> StatusPill(
-                            label = "漩涡锁车 3s",
+                            label = "漩涡锁船 3s",
                             accentColor = CockpitColors.Crimson,
                             leadingDot = true
                         )
@@ -378,6 +475,9 @@ private fun ThrottleStickPanel(
     throttleY: Float,
     onThrottleChanged: (Float) -> Unit
 ) {
+    val context = LocalContext.current
+    var wasEngaged by remember { mutableStateOf(false) }
+
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(16.dp),
@@ -397,7 +497,7 @@ private fun ThrottleStickPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "油门 (前后)",
+                    text = "🌊 推进器 (航速)",
                     style = MaterialTheme.typography.labelLarge,
                     color = CockpitColors.TextSecondary
                 )
@@ -411,7 +511,7 @@ private fun ThrottleStickPanel(
             }
 
             Text(
-                text = "▲ 前进",
+                text = "▲ 全速向前",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (throttleY > 0.05f) CockpitColors.Emerald else CockpitColors.TextSecondary
@@ -428,12 +528,19 @@ private fun ThrottleStickPanel(
                     modifier = Modifier.fillMaxSize(),
                     axisMode = JoystickAxisMode.VERTICAL_ONLY,
                     accentColor = CockpitColors.PrimaryCyan,
-                    onPositionChanged = { _, y -> onThrottleChanged(y) }
+                    onPositionChanged = { _, y ->
+                        val engaged = abs(y) > 0.06f
+                        if (engaged && !wasEngaged) {
+                            GameHaptics.helmTick(context)
+                        }
+                        wasEngaged = engaged
+                        onThrottleChanged(y)
+                    }
                 )
             }
 
             Text(
-                text = "▼ 后退",
+                text = "▼ 倒车退航",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (throttleY < -0.05f) CockpitColors.Amber else CockpitColors.TextSecondary
@@ -448,6 +555,9 @@ private fun SteerStickPanel(
     steerX: Float,
     onSteerChanged: (Float) -> Unit
 ) {
+    val context = LocalContext.current
+    var wasEngaged by remember { mutableStateOf(false) }
+
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(16.dp),
@@ -467,7 +577,7 @@ private fun SteerStickPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "转向 (左旋/右旋)",
+                    text = "🧭 海洋舵盘 (转向)",
                     style = MaterialTheme.typography.labelLarge,
                     color = CockpitColors.TextSecondary
                 )
@@ -476,7 +586,7 @@ private fun SteerStickPanel(
                     fontFamily = FontFamily.Monospace,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (steerX == 0f) CockpitColors.TextSecondary else CockpitColors.Amber
+                    color = if (steerX == 0f) CockpitColors.TextSecondary else CockpitColors.SandGold
                 )
             }
 
@@ -491,8 +601,15 @@ private fun SteerStickPanel(
                         .fillMaxWidth()
                         .height(140.dp),
                     axisMode = JoystickAxisMode.HORIZONTAL_ONLY,
-                    accentColor = CockpitColors.Amber,
-                    onPositionChanged = { x, _ -> onSteerChanged(x) }
+                    accentColor = CockpitColors.Turquoise,
+                    onPositionChanged = { x, _ ->
+                        val engaged = abs(x) > 0.06f
+                        if (engaged && !wasEngaged) {
+                            GameHaptics.helmTick(context)
+                        }
+                        wasEngaged = engaged
+                        onSteerChanged(x)
+                    }
                 )
             }
 
@@ -774,9 +891,9 @@ private fun CenterConsolePanel(
                         contentColor = Color.White
                     )
                 ) {
-                    Icon(Icons.Rounded.StopCircle, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Icon(Icons.Rounded.Anchor, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(3.dp))
-                    Text("急停", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("抛锚急停", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

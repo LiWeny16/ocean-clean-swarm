@@ -29,6 +29,7 @@ import com.digua.sparkbotrc.ui.CockpitColors
 import com.digua.sparkbotrc.ui.CockpitScreen
 import com.digua.sparkbotrc.ui.CockpitViewModel
 import com.digua.sparkbotrc.ui.SettingsScreen
+import com.digua.sparkbotrc.ui.ShipSelectScreen
 import com.digua.sparkbotrc.ui.SparkBotRcTheme
 
 class MainActivity : ComponentActivity() {
@@ -50,6 +51,8 @@ class MainActivity : ComponentActivity() {
                 val matchState by vm.matchState.collectAsStateWithLifecycle()
                 val matchRemainingS by vm.matchRemainingS.collectAsStateWithLifecycle()
                 val leaderboard by vm.leaderboard.collectAsStateWithLifecycle()
+                val boardedCarId by vm.boardedCarId.collectAsStateWithLifecycle()
+                val previewCarId by vm.previewCarId.collectAsStateWithLifecycle()
                 val serverStatus by vm.serverStatus.collectAsStateWithLifecycle()
                 val directConnected by vm.clientConnected.collectAsStateWithLifecycle()
                 val clientAddress by vm.clientAddress.collectAsStateWithLifecycle()
@@ -109,11 +112,28 @@ class MainActivity : ComponentActivity() {
                             onProvisionViaAp = vm::provisionViaHotspotAp,
                             onUpdateMotorCalibration = vm::updateMotorCalibration
                         )
+                    } else if (settings.hubMode && boardedCarId == null) {
+                        ShipSelectScreen(
+                            hubConnected = hubConnected,
+                            previewCarId = previewCarId,
+                            myClientId = vm.myClientId,
+                            matchState = matchState,
+                            matchRemainingS = matchRemainingS,
+                            arenaCars = arenaCars,
+                            onPreviewSelectCar = vm::selectCarId,
+                            onBoardShip = vm::boardShip,
+                            onReconnectHub = vm::reconnectHub,
+                            onOpenSettings = {
+                                vm.refreshLocalIps()
+                                showSettings = true
+                            }
+                        )
                     } else {
+                        val activeShipId = boardedCarId ?: settings.selectedCarId
                         CockpitScreen(
                             hubMode = settings.hubMode,
                             hubConnected = hubConnected,
-                            selectedCarId = settings.selectedCarId,
+                            selectedCarId = activeShipId,
                             matchState = matchState,
                             matchRemainingS = matchRemainingS,
                             leaderboard = leaderboard,
@@ -127,7 +147,7 @@ class MainActivity : ComponentActivity() {
                             joystickXY = joystickXY,
                             selectedSpeedGear = selectedSpeedGear,
                             selectedLightMode = selectedLightMode,
-                            onSelectCarId = vm::selectCarId,
+                            onBackToDock = vm::returnToDock,
                             onReconnectHub = vm::reconnectHub,
                             onThrottleChanged = vm::updateThrottle,
                             onSteerChanged = vm::updateSteer,
