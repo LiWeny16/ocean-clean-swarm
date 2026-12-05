@@ -96,8 +96,8 @@ fun CockpitScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             TelemetryBar(
                 hubMode = hubMode,
@@ -186,37 +186,53 @@ private fun TelemetryBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             FlowRow(
                 modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 if (hubMode) {
                     listOf("A1", "A2", "A3", "A4").forEach { carId ->
+                        val isSelected = selectedCarId == carId
                         val carOnline = arenaCars[carId]?.online == true
-                        val dot = if (carOnline) "●" else "○"
-                        FilterChip(
-                            selected = selectedCarId == carId,
+                        val dotColor = if (carOnline) CockpitColors.Emerald else CockpitColors.TextSecondary
+                        Surface(
                             onClick = { onSelectCarId(carId) },
-                            label = {
-                                Text(
-                                    "$dot $carId",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = CockpitColors.PrimaryCyan,
-                                selectedLabelColor = CockpitColors.Background
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isSelected) CockpitColors.PrimaryCyan else CockpitColors.SurfaceElevated,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isSelected) CockpitColors.PrimaryCyan else CockpitColors.Border
                             )
-                        )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .background(
+                                            if (isSelected && carOnline) Color(0xFF004D40) else dotColor,
+                                            CircleShape
+                                        )
+                                )
+                                Text(
+                                    text = carId,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    color = if (isSelected) CockpitColors.Background else CockpitColors.TextPrimary
+                                )
+                            }
+                        }
                     }
                     StatusPill(
-                        label = "SCORE ${arenaScores.total} (A${arenaScores.a}/B${arenaScores.b}/C${arenaScores.c})",
+                        label = "SCORE ${arenaScores.total}",
                         accentColor = CockpitColors.PrimaryCyan,
                         leadingDot = false
                     )
@@ -512,19 +528,19 @@ private fun CenterConsolePanel(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 // Differential drive readout
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(8.dp),
                     color = CockpitColors.SurfaceElevated,
                     border = BorderStroke(1.dp, CockpitColors.Border),
                     modifier = Modifier.fillMaxWidth()
@@ -532,27 +548,27 @@ private fun CenterConsolePanel(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = String.format(Locale.US, "L %+d%%", leftPct),
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (leftPct == 0) CockpitColors.TextSecondary else CockpitColors.PrimaryCyan
                         )
                         Text(
                             text = motionSummary,
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = if (leftPct == 0 && rightPct == 0) CockpitColors.TextSecondary else CockpitColors.Emerald
                         )
                         Text(
                             text = String.format(Locale.US, "R %+d%%", rightPct),
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (rightPct == 0) CockpitColors.TextSecondary else CockpitColors.PrimaryCyan
                         )
@@ -561,24 +577,8 @@ private fun CenterConsolePanel(
 
                 // Speed gears
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Speed,
-                        contentDescription = null,
-                        tint = CockpitColors.PrimaryCyan,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        text = "速度档位",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = CockpitColors.TextSecondary
-                    )
-                }
-                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     val gears = listOf(
                         0.5f to "0.5x 慢",
@@ -587,45 +587,28 @@ private fun CenterConsolePanel(
                     )
                     gears.forEach { (coeff, title) ->
                         val selected = abs(selectedSpeedGear - coeff) < 0.01f
-                        FilterChip(
-                            selected = selected,
+                        Surface(
                             onClick = { onSelectSpeedGear(coeff) },
-                            label = {
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(25.dp),
+                            shape = RoundedCornerShape(7.dp),
+                            color = if (selected) CockpitColors.PrimaryCyan.copy(alpha = 0.22f) else CockpitColors.SurfaceElevated,
+                            border = BorderStroke(1.dp, if (selected) CockpitColors.PrimaryCyan else CockpitColors.Border)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
                                 Text(
                                     text = title,
                                     fontSize = 11.sp,
-                                    maxLines = 1,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) CockpitColors.PrimaryCyan else CockpitColors.TextSecondary
                                 )
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(32.dp),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = CockpitColors.PrimaryCyan.copy(alpha = 0.22f),
-                                selectedLabelColor = CockpitColors.PrimaryCyan
-                            )
-                        )
+                            }
+                        }
                     }
                 }
 
                 // Light mode selector 2..8
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.LightMode,
-                        contentDescription = null,
-                        tint = CockpitColors.Amber,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        text = "底盘灯效 (w2 ~ w8)",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = CockpitColors.TextSecondary
-                    )
-                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -636,8 +619,8 @@ private fun CenterConsolePanel(
                             onClick = { onSelectLightMode(mode) },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(30.dp),
-                            shape = RoundedCornerShape(8.dp),
+                                .height(24.dp),
+                            shape = RoundedCornerShape(7.dp),
                             color = if (selected) CockpitColors.Amber.copy(alpha = 0.22f) else CockpitColors.SurfaceElevated,
                             border = BorderStroke(
                                 1.dp,
@@ -647,7 +630,7 @@ private fun CenterConsolePanel(
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
                                     text = "w$mode",
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                     color = if (selected) CockpitColors.Amber else CockpitColors.TextSecondary
@@ -658,36 +641,31 @@ private fun CenterConsolePanel(
                 }
 
                 if (hubMode) {
-                    Text(
-                        text = "游戏状态与小车表情反馈",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = CockpitColors.TextSecondary
-                    )
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         val events = listOf(
-                            Triple("selected", "😍 选中", "Player Ready!"),
-                            Triple("playing", "😎 游玩", "Go!"),
-                            Triple("scored", "😆 得分", "+10 pts!"),
-                            Triple("arm_busy", "😯 机械臂", "Arm Busy"),
-                            Triple("paused", "😴 暂停", "Paused"),
-                            Triple("victory", "🙂 胜利", "Victory!")
+                            Triple("selected", "😍选中", "Player Ready!"),
+                            Triple("playing", "😎游玩", "Go!"),
+                            Triple("scored", "😆得分", "+10 pts!"),
+                            Triple("arm_busy", "😯机械臂", "Arm Busy"),
+                            Triple("paused", "😴暂停", "Paused"),
+                            Triple("victory", "🙂胜利", "Victory!")
                         )
                         events.forEach { (ev, label, msg) ->
                             Surface(
                                 onClick = { onGameEventClick(ev, msg) },
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(6.dp),
                                 color = CockpitColors.SurfaceElevated,
                                 border = BorderStroke(1.dp, CockpitColors.Border)
                             ) {
                                 Text(
                                     text = label,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     color = CockpitColors.TextPrimary,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                 )
                             }
                         }
@@ -698,23 +676,24 @@ private fun CenterConsolePanel(
             // Pinned Shake + Dance + Emergency Stop always visible without scrolling
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 if (hubMode) {
                     FilledTonalButton(
                         onClick = onShakeClick,
                         modifier = Modifier
                             .weight(0.95f)
-                            .height(42.dp),
-                        shape = RoundedCornerShape(10.dp),
+                            .height(36.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
+                        shape = RoundedCornerShape(9.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(
                             containerColor = CockpitColors.SurfaceElevated,
                             contentColor = CockpitColors.Amber
                         )
                     ) {
-                        Icon(Icons.Rounded.Vibration, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Vibration, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(3.dp))
-                        Text("摇一摇", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("摇一摇", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
 
@@ -722,32 +701,34 @@ private fun CenterConsolePanel(
                     onClick = onDanceClick,
                     modifier = Modifier
                         .weight(0.85f)
-                        .height(42.dp),
-                    shape = RoundedCornerShape(10.dp),
+                        .height(36.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
+                    shape = RoundedCornerShape(9.dp),
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = CockpitColors.SurfaceElevated,
                         contentColor = CockpitColors.PrimaryCyan
                     )
                 ) {
-                    Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(3.dp))
-                    Text("跳舞", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("跳舞", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
 
                 Button(
                     onClick = onEmergencyStop,
                     modifier = Modifier
-                        .weight(1.1f)
-                        .height(42.dp),
-                    shape = RoundedCornerShape(10.dp),
+                        .weight(1.05f)
+                        .height(36.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
+                    shape = RoundedCornerShape(9.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = CockpitColors.Crimson,
                         contentColor = Color.White
                     )
                 ) {
-                    Icon(Icons.Rounded.StopCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.StopCircle, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(3.dp))
-                    Text("急停", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("急停", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

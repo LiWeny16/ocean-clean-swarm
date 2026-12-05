@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +20,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.digua.sparkbotrc.ui.CockpitColors
@@ -63,6 +67,17 @@ class MainActivity : ComponentActivity() {
                 val isProvisioning by vm.isProvisioning.collectAsStateWithLifecycle()
 
                 val snackbarHostState = remember { SnackbarHostState() }
+                val lifecycleOwner = LocalLifecycleOwner.current
+                DisposableEffect(lifecycleOwner) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME) {
+                            vm.onAppResumed()
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
+
                 LaunchedEffect(notice) {
                     val current = notice
                     if (current != null) {
@@ -127,8 +142,8 @@ class MainActivity : ComponentActivity() {
                     SnackbarHost(
                         hostState = snackbarHostState,
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(16.dp)
+                            .align(Alignment.TopCenter)
+                            .padding(top = 6.dp, start = 16.dp, end = 16.dp)
                     ) { data ->
                         Snackbar(
                             snackbarData = data,

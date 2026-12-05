@@ -253,6 +253,8 @@ class FleetManager:
                 "online": slot.online,
                 "mac": slot.mac,
                 "ip": tel.ip if tel else "",
+                "version": tel.version if tel else "",
+                "free_sram": tel.free_sram if tel else 0,
                 "battery_pct": tel.battery_pct if tel else -1,
                 "charging": tel.charging if tel else False,
                 "rssi": tel.rssi if tel else 0,

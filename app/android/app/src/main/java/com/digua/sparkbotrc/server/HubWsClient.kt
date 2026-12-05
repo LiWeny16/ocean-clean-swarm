@@ -1,5 +1,11 @@
 package com.digua.sparkbotrc.server
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -13,11 +19,12 @@ import kotlinx.coroutines.launch
 import org.java_websocket.client.WebSocketClient
 import org.java_websocket.handshake.ServerHandshake
 import java.net.URI
+import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 /**
- * WebSocket client connecting an Android device to the RDK S100 Hub (/ws/app)
- * to control one of the 4 player SparkBots (A1..A4).
+ * Resilient WebSocket client connecting an Android device to the RDK S100 Hub (/ws/app)
+ * with fast reconnect, Wi-Fi network change detection, and stale-link watchdog.
  */
 class HubWsClient {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -29,6 +36,14 @@ class HubWsClient {
     private var desiredHost: String = TankProtocol.DEFAULT_RDK_HUB_HOST
     private var desiredPort: Int = TankProtocol.DEFAULT_WS_PORT
     private var desiredCarId: String = "A1"
+
+    @Volatile
+    private var lastInboundAtMs: Long = 0L
+
+    @Volatile
+    private var isConnecting: Boolean = false
+
+    private var networkCallbackRegistered = false
 
     private val _hubConnected = MutableStateFlow(false)
     val hubConnected: StateFlow<Boolean> = _hubConnected.asStateFlow()
@@ -51,6 +66,38 @@ class HubWsClient {
     private val _lastBindAck = MutableStateFlow<TankProtocol.BindAck?>(null)
     val lastBindAck: StateFlow<TankProtocol.BindAck?> = _lastBindAck.asStateFlow()
 
+    fun registerWifiObserver(context: Context) {
+        synchronized(lock) {
+            if (networkCallbackRegistered) return
+            val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return
+            val req = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .build()
+            runCatching {
+                cm.registerNetworkCallback(req, object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        if (!_hubConnected.value) {
+                            reconnectNow()
+                        }
+                    }
+
+                    override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                        if (!_hubConnected.value) {
+                            reconnectNow()
+                        }
+                    }
+
+                    override fun onLost(network: Network) {
+                        _hubConnected.value = false
+                        _boundCarOnline.value = false
+                    }
+                })
+                networkCallbackRegistered = true
+            }
+        }
+    }
+
     fun start(host: String, port: Int, carId: String) {
         val cleanHost = host.trim().ifEmpty { TankProtocol.DEFAULT_RDK_HUB_HOST }
         val cleanPort = port.coerceIn(1, 65535)
@@ -71,12 +118,19 @@ class HubWsClient {
             if (connectLoopJob?.isActive == true) return
             connectLoopJob = scope.launch {
                 while (isActive) {
-                    if (!_hubConnected.value) {
+                    val connected = _hubConnected.value
+                    val now = System.currentTimeMillis()
+                    if (!connected) {
                         connectOnce()
+                        delay(1500L)
+                    } else if (lastInboundAtMs > 0L && (now - lastInboundAtMs) > STALE_LINK_MS) {
+                        synchronized(lock) { disconnectLocked() }
+                        connectOnce()
+                        delay(1500L)
                     } else {
                         sendPing()
+                        delay(2000L)
                     }
-                    delay(2500L)
                 }
             }
         }
@@ -101,59 +155,69 @@ class HubWsClient {
     }
 
     private fun connectOnce() {
+        if (isConnecting) return
         val uri = runCatching { URI("ws://$desiredHost:$desiredPort/ws/app") }.getOrNull() ?: return
-        val ws = object : WebSocketClient(uri) {
-            override fun onOpen(handshakedata: ServerHandshake?) {
-                _hubConnected.value = true
-                send(TankProtocol.encodeBindCar(desiredCarId))
-            }
+        isConnecting = true
+        try {
+            val ws = object : WebSocketClient(uri) {
+                override fun onOpen(handshakedata: ServerHandshake?) {
+                    lastInboundAtMs = System.currentTimeMillis()
+                    _hubConnected.value = true
+                    send(TankProtocol.encodeBindCar(desiredCarId))
+                }
 
-            override fun onMessage(message: String?) {
-                if (message == null) return
-                when (val msg = TankProtocol.decodeInbound(message)) {
-                    is TankProtocol.BindAck -> _lastBindAck.value = msg
-                    is TankProtocol.Pong -> {
-                        val rtt = (System.currentTimeMillis() - msg.ts).coerceAtLeast(0L)
-                        _rttMs.value = rtt
-                    }
-                    is TankProtocol.ArenaState -> {
-                        _arenaScores.value = msg.scores
-                        _arenaCars.value = msg.cars
-                        val car = msg.cars[desiredCarId]
-                        _boundCarOnline.value = car?.online == true
-                        if (car != null) {
-                            _telemetry.value = TankProtocol.Telemetry(
-                                version = "2.0.0",
-                                board = desiredCarId,
-                                mac = car.mac,
-                                ssid = "OpenNet-2.4G",
-                                rssi = car.rssi,
-                                ip = car.ip,
-                                batteryPct = car.batteryPct,
-                                charging = car.charging,
-                                chassisOnline = car.online
-                            )
+                override fun onMessage(message: String?) {
+                    if (message == null) return
+                    lastInboundAtMs = System.currentTimeMillis()
+                    when (val msg = TankProtocol.decodeInbound(message)) {
+                        is TankProtocol.BindAck -> _lastBindAck.value = msg
+                        is TankProtocol.Pong -> {
+                            val rtt = (System.currentTimeMillis() - msg.ts).coerceAtLeast(0L)
+                            _rttMs.value = rtt
                         }
+                        is TankProtocol.ArenaState -> {
+                            _arenaScores.value = msg.scores
+                            _arenaCars.value = msg.cars
+                            val car = msg.cars[desiredCarId]
+                            _boundCarOnline.value = car?.online == true
+                            if (car != null) {
+                                _telemetry.value = TankProtocol.Telemetry(
+                                    version = car.version.ifBlank { "2.0.0" },
+                                    board = desiredCarId,
+                                    mac = car.mac,
+                                    ssid = "OpenNet-2.4G",
+                                    rssi = car.rssi,
+                                    ip = car.ip,
+                                    freeSram = car.freeSram,
+                                    batteryPct = car.batteryPct,
+                                    charging = car.charging,
+                                    chassisOnline = car.online
+                                )
+                            }
+                        }
+                        else -> Unit
                     }
-                    else -> Unit
+                }
+
+                override fun onClose(code: Int, reason: String?, remote: Boolean) {
+                    _hubConnected.value = false
+                    _boundCarOnline.value = false
+                }
+
+                override fun onError(ex: Exception?) {
+                    _hubConnected.value = false
                 }
             }
-
-            override fun onClose(code: Int, reason: String?, remote: Boolean) {
-                _hubConnected.value = false
-                _boundCarOnline.value = false
+            ws.isTcpNoDelay = true
+            ws.connectionLostTimeout = 4
+            synchronized(lock) {
+                runCatching { client?.close() }
+                client = ws
             }
-
-            override fun onError(ex: Exception?) {
-                _hubConnected.value = false
-            }
+            runCatching { ws.connectBlocking(2500L, TimeUnit.MILLISECONDS) }
+        } finally {
+            isConnecting = false
         }
-        ws.connectionLostTimeout = 6
-        synchronized(lock) {
-            client?.close()
-            client = ws
-        }
-        runCatching { ws.connectBlocking() }
     }
 
     private fun disconnectLocked() {
@@ -161,6 +225,7 @@ class HubWsClient {
         client = null
         _hubConnected.value = false
         _boundCarOnline.value = false
+        lastInboundAtMs = 0L
     }
 
     private fun sendRaw(payload: String): Boolean {
@@ -201,19 +266,6 @@ class HubWsClient {
         return sendRaw("""{"type":"game_event","car_id":"$desiredCarId","event":"$safeEv","message":"$safeMsg"}""")
     }
 
-    fun reconnectNow() {
-        val h: String
-        val p: Int
-        val c: String
-        synchronized(lock) {
-            disconnectLocked()
-            h = desiredHost
-            p = desiredPort
-            c = desiredCarId
-        }
-        start(h, p, c)
-    }
-
     fun sendLight(mode: Int): Boolean {
         val m = mode.coerceIn(2, 8)
         return sendRaw("""{"type":"light","car_id":"$desiredCarId","mode":$m}""")
@@ -225,4 +277,23 @@ class HubWsClient {
     }
 
     fun sendPing(): Boolean = sendRaw(TankProtocol.encodePing(System.currentTimeMillis()))
+
+    fun reconnectNow() {
+        val h: String
+        val p: Int
+        val c: String
+        synchronized(lock) {
+            disconnectLocked()
+            h = desiredHost
+            p = desiredPort
+            c = desiredCarId
+        }
+        scope.launch {
+            start(h, p, c)
+        }
+    }
+
+    companion object {
+        private const val STALE_LINK_MS = 6500L
+    }
 }

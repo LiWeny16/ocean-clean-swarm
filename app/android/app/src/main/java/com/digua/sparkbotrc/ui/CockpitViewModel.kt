@@ -98,6 +98,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         TankServerRuntime.registerClient()
+        hubClient.registerWifiObserver(getApplication())
         refreshLocalIps()
 
         viewModelScope.launch {
@@ -183,6 +184,13 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(wsTxDispatcher) {
             hubClient.reconnectNow()
             _notice.value = ActionNotice("正在重连 RDK 主控 (${settings.value.hubHost})…")
+        }
+    }
+
+    fun onAppResumed() {
+        val cfg = settings.value
+        if (cfg.hubMode && !hubConnected.value) {
+            hubClient.start(cfg.hubHost, cfg.hubPort, cfg.selectedCarId)
         }
     }
 

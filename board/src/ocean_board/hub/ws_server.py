@@ -8,6 +8,7 @@ from typing import Any, Callable
 
 import websockets
 from websockets.asyncio.server import ServerConnection
+from websockets.exceptions import ConnectionClosed
 
 from ocean_board.config import AppConfig
 from ocean_board.hub.arm_bridge import ArmBridge
@@ -69,6 +70,8 @@ class HubWsServer:
             self._handle_connection,
             self._config.network.ws_host,
             self._config.network.ws_port,
+            ping_interval=5,
+            ping_timeout=10,
         )
         logger.info(
             "Hub listening on ws://%s:%d (UDP discover :%d)",
@@ -127,6 +130,8 @@ class HubWsServer:
                     await ws.send(json.dumps({"type": "pong", "ts": raw.get("ts", 0)}))
                 elif msg_type == "config_ack":
                     logger.info("Car config_ack: %s", raw)
+        except ConnectionClosed:
+            pass
         finally:
             self._fleet.on_car_disconnected(ws)
 
@@ -144,6 +149,8 @@ class HubWsServer:
                 except json.JSONDecodeError:
                     continue
                 await self._handle_app_message(session, raw)
+        except ConnectionClosed:
+            pass
         finally:
             if session.bound_car_id:
                 self._fleet.set_claimed_by(session.bound_car_id, "")
@@ -248,5 +255,7 @@ class HubWsServer:
                 except json.JSONDecodeError:
                     continue
                 await self._arm_bridge.handle_arm_message(ws, raw)
+        except ConnectionClosed:
+            pass
         finally:
             self._arm_bridge.on_arm_disconnected(ws)

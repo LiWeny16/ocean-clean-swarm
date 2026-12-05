@@ -154,6 +154,8 @@ object TankProtocol {
         val online: Boolean = false,
         val mac: String = "",
         val ip: String = "",
+        val version: String = "",
+        @SerialName("free_sram") val freeSram: Long = 0,
         @SerialName("battery_pct") val batteryPct: Int = -1,
         val charging: Boolean = false,
         val rssi: Int = 0,
