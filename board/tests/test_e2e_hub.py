@@ -46,10 +46,13 @@ async def test_full_hub_ws_roundtrip() -> None:
             car_msg = json.loads(await asyncio.wait_for(car_ws.recv(), timeout=2.0))
             assert car_msg == {"type": "set_car_id", "car_id": "A1"}
 
-            # 2. App binds A1 and sends move
+            # 2. App binds A1 -> car receives shake/emotion selection feedback, then move
             await app_ws.send(json.dumps({"type": "bind_car", "car_id": "A1"}))
             bind_ack = json.loads(await asyncio.wait_for(app_ws.recv(), timeout=2.0))
             assert bind_ack["ok"] is True
+            select_fb = json.loads(await asyncio.wait_for(car_ws.recv(), timeout=2.0))
+            assert select_fb["type"] == "shake"
+            assert select_fb["emotion"] == "loving"
 
             await app_ws.send(json.dumps({"type": "move", "car_id": "A1", "x": 0.25, "y": 0.6}))
             forwarded = json.loads(await asyncio.wait_for(car_ws.recv(), timeout=2.0))

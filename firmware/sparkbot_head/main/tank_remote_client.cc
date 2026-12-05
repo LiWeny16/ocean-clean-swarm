@@ -1,6 +1,9 @@
 #include "tank_remote_client.h"
 
+#include "application.h"
+#include "assets/lang_config.h"
 #include "board.h"
+#include "display.h"
 #include "settings.h"
 #include "system_info.h"
 
@@ -318,6 +321,13 @@ bool TankRemoteClient::RunWebSocketSession(const std::string& host, int port) {
     // Disable Wi-Fi modem power-save sleep during active RC control so UDP/TCP packets do not stall on DTIM beacons.
     esp_wifi_set_ps(WIFI_PS_NONE);
     ESP_LOGI(TAG, "Connected to %s (WIFI_PS_NONE enabled)", uri.c_str());
+    ApplyDisplayFeedback(
+        "cool",
+        car_id_.empty() ? "HUB ONLINE" : (car_id_ + " · READY"),
+        car_id_.empty() ? "Connected to RDK Hub" : ("Car " + car_id_ + " Ready"),
+        "",
+        ""
+    );
     SendTelemetry();
 
     while (connected_.load() && !reboot_requested_.load() && WifiManager::GetInstance().IsConnected()) {
@@ -343,6 +353,7 @@ bool TankRemoteClient::RunWebSocketSession(const std::string& host, int port) {
     connected_.store(false);
     esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
     Board::GetInstance().ControlChassisMotion(0.0f, 0.0f);
+    ApplyDisplayFeedback("sleepy", "HUB OFFLINE", "Reconnecting...", "", "");
 
     if (ws_) {
         ws_->Close();
@@ -382,6 +393,33 @@ void TankRemoteClient::HandleIncomingText(const char* data, size_t len) {
         board.ControlChassisMotion(x, y);
     } else if (strcmp(type, "dance") == 0) {
         board.ControlChassisDance();
+    } else if (strcmp(type, "shake") == 0) {
+        board.ControlChassisShake();
+        auto emo_item = cJSON_GetObjectItem(root, "emotion");
+        auto status_item = cJSON_GetObjectItem(root, "status");
+        auto msg_item = cJSON_GetObjectItem(root, "message");
+        auto notify_item = cJSON_GetObjectItem(root, "notify");
+        auto sound_item = cJSON_GetObjectItem(root, "sound");
+        std::string emo = (cJSON_IsString(emo_item) && emo_item->valuestring) ? emo_item->valuestring : "loving";
+        std::string st = (cJSON_IsString(status_item) && status_item->valuestring)
+            ? status_item->valuestring
+            : (car_id_.empty() ? "SELECTED" : (car_id_ + " · SELECTED"));
+        std::string msg = (cJSON_IsString(msg_item) && msg_item->valuestring) ? msg_item->valuestring : "";
+        std::string ntf = (cJSON_IsString(notify_item) && notify_item->valuestring) ? notify_item->valuestring : "";
+        std::string snd = (cJSON_IsString(sound_item) && sound_item->valuestring) ? sound_item->valuestring : "popup";
+        ApplyDisplayFeedback(emo, st, msg, ntf, snd);
+    } else if (strcmp(type, "emotion") == 0) {
+        auto emo_item = cJSON_GetObjectItem(root, "emotion");
+        auto status_item = cJSON_GetObjectItem(root, "status");
+        auto msg_item = cJSON_GetObjectItem(root, "message");
+        auto notify_item = cJSON_GetObjectItem(root, "notify");
+        auto sound_item = cJSON_GetObjectItem(root, "sound");
+        std::string emo = (cJSON_IsString(emo_item) && emo_item->valuestring) ? emo_item->valuestring : "";
+        std::string st = (cJSON_IsString(status_item) && status_item->valuestring) ? status_item->valuestring : "";
+        std::string msg = (cJSON_IsString(msg_item) && msg_item->valuestring) ? msg_item->valuestring : "";
+        std::string ntf = (cJSON_IsString(notify_item) && notify_item->valuestring) ? notify_item->valuestring : "";
+        std::string snd = (cJSON_IsString(sound_item) && sound_item->valuestring) ? sound_item->valuestring : "";
+        ApplyDisplayFeedback(emo, st, msg, ntf, snd);
     } else if (strcmp(type, "light") == 0) {
         auto mode_item = cJSON_GetObjectItem(root, "mode");
         if (cJSON_IsNumber(mode_item)) {
@@ -436,6 +474,7 @@ void TankRemoteClient::HandleIncomingText(const char* data, size_t len) {
             Settings settings("tank_ctrl", true);
             settings.SetString("car_id", car_id_);
             ESP_LOGI(TAG, "Saved car_id: %s", car_id_.c_str());
+            ApplyDisplayFeedback("happy", car_id_ + " · READY", "Assigned " + car_id_, "", "");
 
             cJSON* ack = cJSON_CreateObject();
             cJSON_AddStringToObject(ack, "type", "config_ack");
@@ -516,6 +555,35 @@ void TankRemoteClient::HandleIncomingText(const char* data, size_t len) {
     }
 
     cJSON_Delete(root);
+}
+
+void TankRemoteClient::ApplyDisplayFeedback(const std::string& emotion, const std::string& status,
+                                            const std::string& message, const std::string& notify,
+                                            const std::string& sound) {
+    Application::GetInstance().Schedule([emotion, status, message, notify, sound]() {
+        auto* display = Board::GetInstance().GetDisplay();
+        if (display != nullptr) {
+            if (!emotion.empty()) {
+                display->SetEmotion(emotion.c_str());
+            }
+            if (!status.empty()) {
+                display->SetStatus(status.c_str());
+            }
+            if (!message.empty()) {
+                display->SetChatMessage("system", message.c_str());
+            }
+            if (!notify.empty()) {
+                display->ShowNotification(notify.c_str());
+            }
+        }
+        if (sound == "popup") {
+            Application::GetInstance().PlaySound(Lang::Sounds::OGG_POPUP);
+        } else if (sound == "success") {
+            Application::GetInstance().PlaySound(Lang::Sounds::OGG_SUCCESS);
+        } else if (sound == "vibration") {
+            Application::GetInstance().PlaySound(Lang::Sounds::OGG_VIBRATION);
+        }
+    });
 }
 
 bool TankRemoteClient::SendJsonString(const std::string& json_str) {

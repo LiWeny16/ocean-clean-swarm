@@ -48,6 +48,7 @@ public:
     virtual bool GetBatteryLevel(int &level, bool& charging, bool& discharging);
     virtual void ControlChassisMotion(float x, float y) {}
     virtual void ControlChassisDance() {}
+    virtual void ControlChassisShake() {}
     virtual void ControlChassisLight(int mode) {}
     virtual void ControlChassisSpeed(float coeff) {}
     virtual void ControlChassisMotorConfig(bool left_invert, bool right_invert, bool swap_lr) {}

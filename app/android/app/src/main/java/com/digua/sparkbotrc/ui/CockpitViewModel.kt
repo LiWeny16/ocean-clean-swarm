@@ -50,6 +50,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     val hubTelemetry: StateFlow<TankProtocol.Telemetry?> = hubClient.telemetry
     val hubRttMs: StateFlow<Long?> = hubClient.rttMs
     val arenaScores: StateFlow<TankProtocol.ArenaScores> = hubClient.arenaScores
+    val arenaCars: StateFlow<Map<String, TankProtocol.ArenaCarSnapshot>> = hubClient.arenaCars
 
     val serverStatus: StateFlow<ServerStatus> = wsServer.serverStatus
     val clientConnected: StateFlow<Boolean> = wsServer.clientConnected
@@ -175,6 +176,13 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             if (settings.value.hubMode) {
                 hubClient.selectCar(clean)
             }
+        }
+    }
+
+    fun reconnectHub() {
+        viewModelScope.launch(wsTxDispatcher) {
+            hubClient.reconnectNow()
+            _notice.value = ActionNotice("正在重连 RDK 主控 (${settings.value.hubHost})…")
         }
     }
 
@@ -405,6 +413,34 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             val sent = if (settings.value.hubMode) hubClient.sendDance() else wsServer.sendDance()
             if (!sent) {
                 _notice.value = ActionNotice("小车未连接，无法触发跳舞", isError = true)
+            }
+        }
+    }
+
+    fun triggerShake() {
+        viewModelScope.launch(wsTxDispatcher) {
+            val sent = if (settings.value.hubMode) {
+                hubClient.sendShake()
+            } else {
+                false
+            }
+            if (sent) {
+                _notice.value = ActionNotice("已发送摇一摇确认动作")
+            } else {
+                _notice.value = ActionNotice("未连接 RDK 主控或小车离线", isError = true)
+            }
+        }
+    }
+
+    fun triggerGameEvent(event: String, label: String) {
+        viewModelScope.launch(wsTxDispatcher) {
+            val sent = if (settings.value.hubMode) {
+                hubClient.sendGameEvent(event, message = label)
+            } else {
+                false
+            }
+            if (!sent) {
+                _notice.value = ActionNotice("未连接 RDK 主控，状态表情未下发", isError = true)
             }
         }
     }

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.StopCircle
+import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -63,6 +64,7 @@ fun CockpitScreen(
     hubConnected: Boolean,
     selectedCarId: String,
     arenaScores: TankProtocol.ArenaScores,
+    arenaCars: Map<String, TankProtocol.ArenaCarSnapshot>,
     serverStatus: ServerStatus,
     clientConnected: Boolean,
     clientAddress: String?,
@@ -72,10 +74,13 @@ fun CockpitScreen(
     selectedSpeedGear: Float,
     selectedLightMode: Int,
     onSelectCarId: (String) -> Unit,
+    onReconnectHub: () -> Unit,
     onThrottleChanged: (Float) -> Unit,
     onSteerChanged: (Float) -> Unit,
     onSelectSpeedGear: (Float) -> Unit,
     onSelectLightMode: (Int) -> Unit,
+    onShakeClick: () -> Unit,
+    onGameEventClick: (String, String) -> Unit,
     onDanceClick: () -> Unit,
     onEmergencyStop: () -> Unit,
     onRetryServer: () -> Unit,
@@ -99,12 +104,14 @@ fun CockpitScreen(
                 hubConnected = hubConnected,
                 selectedCarId = selectedCarId,
                 arenaScores = arenaScores,
+                arenaCars = arenaCars,
                 serverStatus = serverStatus,
                 clientConnected = clientConnected,
                 clientAddress = clientAddress,
                 telemetry = telemetry,
                 rttMs = rttMs,
                 onSelectCarId = onSelectCarId,
+                onReconnectHub = onReconnectHub,
                 onRetryServer = onRetryServer,
                 onOpenSettings = onOpenSettings
             )
@@ -128,11 +135,14 @@ fun CockpitScreen(
                     modifier = Modifier
                         .weight(1.2f)
                         .fillMaxHeight(),
+                    hubMode = hubMode,
                     joystickXY = joystickXY,
                     selectedSpeedGear = selectedSpeedGear,
                     selectedLightMode = selectedLightMode,
                     onSelectSpeedGear = onSelectSpeedGear,
                     onSelectLightMode = onSelectLightMode,
+                    onShakeClick = onShakeClick,
+                    onGameEventClick = onGameEventClick,
                     onDanceClick = onDanceClick,
                     onEmergencyStop = onEmergencyStop
                 )
@@ -156,12 +166,14 @@ private fun TelemetryBar(
     hubConnected: Boolean,
     selectedCarId: String,
     arenaScores: TankProtocol.ArenaScores,
+    arenaCars: Map<String, TankProtocol.ArenaCarSnapshot>,
     serverStatus: ServerStatus,
     clientConnected: Boolean,
     clientAddress: String?,
     telemetry: TankProtocol.Telemetry?,
     rttMs: Long?,
     onSelectCarId: (String) -> Unit,
+    onReconnectHub: () -> Unit,
     onRetryServer: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -185,10 +197,18 @@ private fun TelemetryBar(
             ) {
                 if (hubMode) {
                     listOf("A1", "A2", "A3", "A4").forEach { carId ->
+                        val carOnline = arenaCars[carId]?.online == true
+                        val dot = if (carOnline) "●" else "○"
                         FilterChip(
                             selected = selectedCarId == carId,
                             onClick = { onSelectCarId(carId) },
-                            label = { Text(carId, fontWeight = FontWeight.Bold, fontSize = 12.sp) },
+                            label = {
+                                Text(
+                                    "$dot $carId",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                            },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = CockpitColors.PrimaryCyan,
                                 selectedLabelColor = CockpitColors.Background
@@ -206,7 +226,7 @@ private fun TelemetryBar(
 
                 val (connText, connColor) = when {
                     hubMode && !hubConnected ->
-                        "连接主控中..." to CockpitColors.Amber
+                        "连接主控中 · 点击重连" to CockpitColors.Amber
                     hubMode && hubConnected && !clientConnected ->
                         "主控已连 · 等待 $selectedCarId" to CockpitColors.Amber
                     clientConnected -> {
@@ -228,7 +248,11 @@ private fun TelemetryBar(
                     label = connText,
                     accentColor = connColor,
                     leadingDot = true,
-                    onClick = if (serverStatus is ServerStatus.Error || serverStatus is ServerStatus.Stopped) onRetryServer else null
+                    onClick = when {
+                        hubMode -> onReconnectHub
+                        serverStatus is ServerStatus.Error || serverStatus is ServerStatus.Stopped -> onRetryServer
+                        else -> null
+                    }
                 )
 
                 val batteryLabel: String
@@ -454,11 +478,14 @@ private fun SteerStickPanel(
 @Composable
 private fun CenterConsolePanel(
     modifier: Modifier,
+    hubMode: Boolean,
     joystickXY: Pair<Float, Float>,
     selectedSpeedGear: Float,
     selectedLightMode: Int,
     onSelectSpeedGear: (Float) -> Unit,
     onSelectLightMode: (Int) -> Unit,
+    onShakeClick: () -> Unit,
+    onGameEventClick: (String, String) -> Unit,
     onDanceClick: () -> Unit,
     onEmergencyStop: () -> Unit
 ) {
@@ -629,17 +656,72 @@ private fun CenterConsolePanel(
                         }
                     }
                 }
+
+                if (hubMode) {
+                    Text(
+                        text = "游戏状态与小车表情反馈",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = CockpitColors.TextSecondary
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        val events = listOf(
+                            Triple("selected", "😍 选中", "Player Ready!"),
+                            Triple("playing", "😎 游玩", "Go!"),
+                            Triple("scored", "😆 得分", "+10 pts!"),
+                            Triple("arm_busy", "😯 机械臂", "Arm Busy"),
+                            Triple("paused", "😴 暂停", "Paused"),
+                            Triple("victory", "🙂 胜利", "Victory!")
+                        )
+                        events.forEach { (ev, label, msg) ->
+                            Surface(
+                                onClick = { onGameEventClick(ev, msg) },
+                                shape = RoundedCornerShape(8.dp),
+                                color = CockpitColors.SurfaceElevated,
+                                border = BorderStroke(1.dp, CockpitColors.Border)
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 11.sp,
+                                    color = CockpitColors.TextPrimary,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
-            // Pinned Dance + Emergency Stop always visible without scrolling
+            // Pinned Shake + Dance + Emergency Stop always visible without scrolling
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                if (hubMode) {
+                    FilledTonalButton(
+                        onClick = onShakeClick,
+                        modifier = Modifier
+                            .weight(0.95f)
+                            .height(42.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = CockpitColors.SurfaceElevated,
+                            contentColor = CockpitColors.Amber
+                        )
+                    ) {
+                        Icon(Icons.Rounded.Vibration, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("摇一摇", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
                 FilledTonalButton(
                     onClick = onDanceClick,
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(0.85f)
                         .height(42.dp),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.filledTonalButtonColors(
@@ -647,15 +729,15 @@ private fun CenterConsolePanel(
                         contentColor = CockpitColors.PrimaryCyan
                     )
                 ) {
-                    Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("跳舞", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text("跳舞", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
 
                 Button(
                     onClick = onEmergencyStop,
                     modifier = Modifier
-                        .weight(1.3f)
+                        .weight(1.1f)
                         .height(42.dp),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -663,9 +745,9 @@ private fun CenterConsolePanel(
                         contentColor = Color.White
                     )
                 ) {
-                    Icon(Icons.Rounded.StopCircle, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("急停 STOP", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Icon(Icons.Rounded.StopCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text("急停", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

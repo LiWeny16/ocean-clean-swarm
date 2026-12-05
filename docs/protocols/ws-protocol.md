@@ -48,6 +48,8 @@
 | `type` | 示例 | 说明 |
 | --- | --- | --- |
 | `move` | `{"type":"move","x":0.35,"y":0.75}` | `x, y ∈ [-1.0, 1.0]`，`(0, 0)` 立即停车 |
+| `shake` | `{"type":"shake","emotion":"loving","status":"A1 · SELECTED","message":"Player Ready!"}` | 原地左右轻扭抖动（约 0.46s），同时切换表情与状态提示（选车/得分反馈） |
+| `emotion` | `{"type":"emotion","emotion":"laughing","status":"A1 · SCORED","message":"+10 pts","sound":"success"}` | 切换屏幕 64px 表情（`neutral/happy/laughing/loving/cool/thinking/surprised/shocked/sleepy/angry/winking` 等） |
 | `speed` | `{"type":"speed","coeff":0.75}` | 速度系数 `[0.2, 1.0]` |
 | `light` | `{"type":"light","mode":3}` | 底盘灯效 `2..8` |
 | `dance` | `{"type":"dance"}` | 触发跳舞动作 |

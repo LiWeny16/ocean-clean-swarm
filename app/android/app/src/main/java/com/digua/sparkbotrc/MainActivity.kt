@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
                 val hubTelemetry by vm.hubTelemetry.collectAsStateWithLifecycle()
                 val hubRttMs by vm.hubRttMs.collectAsStateWithLifecycle()
                 val arenaScores by vm.arenaScores.collectAsStateWithLifecycle()
+                val arenaCars by vm.arenaCars.collectAsStateWithLifecycle()
                 val serverStatus by vm.serverStatus.collectAsStateWithLifecycle()
                 val directConnected by vm.clientConnected.collectAsStateWithLifecycle()
                 val clientAddress by vm.clientAddress.collectAsStateWithLifecycle()
@@ -96,6 +97,7 @@ class MainActivity : ComponentActivity() {
                             hubConnected = hubConnected,
                             selectedCarId = settings.selectedCarId,
                             arenaScores = arenaScores,
+                            arenaCars = arenaCars,
                             serverStatus = serverStatus,
                             clientConnected = clientConnected,
                             clientAddress = if (settings.hubMode) telemetry?.ip else clientAddress,
@@ -105,10 +107,13 @@ class MainActivity : ComponentActivity() {
                             selectedSpeedGear = selectedSpeedGear,
                             selectedLightMode = selectedLightMode,
                             onSelectCarId = vm::selectCarId,
+                            onReconnectHub = vm::reconnectHub,
                             onThrottleChanged = vm::updateThrottle,
                             onSteerChanged = vm::updateSteer,
                             onSelectSpeedGear = vm::selectSpeedGear,
                             onSelectLightMode = vm::selectLightMode,
+                            onShakeClick = vm::triggerShake,
+                            onGameEventClick = vm::triggerGameEvent,
                             onDanceClick = vm::triggerDance,
                             onEmergencyStop = vm::emergencyStop,
                             onRetryServer = vm::retryServer,

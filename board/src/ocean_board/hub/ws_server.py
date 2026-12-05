@@ -145,6 +145,8 @@ class HubWsServer:
                     continue
                 await self._handle_app_message(session, raw)
         finally:
+            if session.bound_car_id:
+                self._fleet.set_claimed_by(session.bound_car_id, "")
             self._app_sessions.pop(ws_key, None)
             logger.info("Android App disconnected (%s)", session.bound_car_id)
 
@@ -165,15 +167,23 @@ class HubWsServer:
                     )
                 )
                 return
+            if session.bound_car_id and session.bound_car_id != car_id:
+                self._fleet.set_claimed_by(session.bound_car_id, "")
             session.bound_car_id = car_id
-            session.client_name = str(raw.get("client_name", ""))
+            session.client_name = str(raw.get("client_name", "")) or f"app-{id(session.ws)}"
+            self._fleet.set_claimed_by(car_id, session.client_name)
+            shook = await self._fleet.send_game_event(
+                car_id,
+                "selected",
+                message=f"Player bound {car_id}",
+            )
             await session.ws.send(
                 json.dumps(
                     {
                         "type": "bind_ack",
                         "ok": True,
                         "car_id": car_id,
-                        "message": f"bound to {car_id}",
+                        "message": f"bound to {car_id}" + (" (shake ack)" if shook else " (offline)"),
                     }
                 )
             )
@@ -196,6 +206,30 @@ class HubWsServer:
             )
         elif msg_type == "estop":
             await self._fleet.send_stop(target_car)
+            await self._fleet.send_game_event(target_car, "estop", message="Emergency Stop!")
+        elif msg_type == "shake":
+            await self._fleet.send_shake(
+                target_car,
+                emotion=str(raw.get("emotion", "loving")),
+                status=str(raw.get("status", f"{target_car} · SHAKE")),
+                message=str(raw.get("message", "")),
+                sound=str(raw.get("sound", "popup")),
+            )
+        elif msg_type == "emotion":
+            await self._fleet.send_emotion(
+                target_car,
+                emotion=str(raw.get("emotion", "happy")),
+                status=str(raw.get("status", "")),
+                message=str(raw.get("message", "")),
+                notify=str(raw.get("notify", "")),
+                sound=str(raw.get("sound", "")),
+            )
+        elif msg_type == "game_event":
+            await self._fleet.send_game_event(
+                target_car,
+                event=str(raw.get("event", "playing")),
+                message=str(raw.get("message", "")),
+            )
         elif msg_type in ("speed", "light", "dance", "motor_config"):
             slot = self._fleet.get_slot(target_car)
             if slot and slot.role == "player":

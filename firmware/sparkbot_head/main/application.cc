@@ -81,6 +81,11 @@ void Application::CheckNewVersion(Ota& ota) {
         display->SetStatus(Lang::Strings::CHECKING_NEW_VERSION);
 
         if (!ota.CheckVersion()) {
+            if (TankRemoteClient::GetInstance().IsConnected()) {
+                ESP_LOGI(TAG, "TankRemoteClient active; skipping Xiaozhi OTA loop");
+                SetDeviceState(kDeviceStateIdle);
+                return;
+            }
             retry_count++;
             if (retry_count >= MAX_RETRY) {
                 ESP_LOGE(TAG, "Too many retries, exit version check");
@@ -672,8 +677,10 @@ void Application::SetDeviceState(DeviceState state) {
     switch (state) {
         case kDeviceStateUnknown:
         case kDeviceStateIdle:
-            display->SetStatus(Lang::Strings::STANDBY);
-            display->SetEmotion("neutral");
+            if (!TankRemoteClient::GetInstance().IsConnected()) {
+                display->SetStatus(Lang::Strings::STANDBY);
+                display->SetEmotion("neutral");
+            }
             audio_service_.EnableVoiceProcessing(false);
             audio_service_.EnableWakeWordDetection(true);
             break;

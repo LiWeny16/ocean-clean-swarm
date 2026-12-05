@@ -74,6 +74,8 @@ private:
     bool motion_active_ = false;
     int64_t last_motion_cmd_us_ = 0;
     int64_t last_motion_tx_us_ = 0;
+    std::atomic<bool> shake_abort_{false};
+    std::atomic<bool> shake_running_{false};
     TaskHandle_t chassis_uart_task_handle_ = nullptr;
 
     void InitializeI2c() {
@@ -442,6 +444,7 @@ public:
     }
 
     virtual void ControlChassisMotion(float x, float y) override {
+        shake_abort_.store(true);
         x = std::clamp(x, -1.0f, 1.0f);
         y = std::clamp(y, -1.0f, 1.0f);
         if (std::abs(x) < 0.005f) {
@@ -465,6 +468,7 @@ public:
     }
 
     virtual void ControlChassisDance() override {
+        shake_abort_.store(true);
         {
             std::lock_guard<std::mutex> lock(motion_mutex_);
             motion_x_ = 0.0f;
@@ -473,6 +477,43 @@ public:
         }
         SendUartMessage("d1\n");
         light_mode_.store(LIGHT_MODE_MAX);
+    }
+
+    virtual void ControlChassisShake() override {
+        if (shake_running_.exchange(true)) {
+            return;
+        }
+        shake_abort_.store(false);
+        {
+            std::lock_guard<std::mutex> lock(motion_mutex_);
+            motion_x_ = 0.0f;
+            motion_y_ = 0.0f;
+            motion_active_ = false;
+        }
+
+        BaseType_t rc = xTaskCreate([](void* arg) {
+            auto* self = static_cast<EspSparkBot*>(arg);
+            static const float kPulseX[] = {-0.80f, 0.80f, -0.80f, 0.80f};
+            for (float px : kPulseX) {
+                if (self->shake_abort_.load()) {
+                    break;
+                }
+                char cmd[32];
+                snprintf(cmd, sizeof(cmd), "x%.2f y0.00\n", px);
+                self->SendUartMessage(cmd, false);
+                vTaskDelay(pdMS_TO_TICKS(115));
+            }
+            if (!self->shake_abort_.load()) {
+                self->SendUartMessage("x0.00 y0.00\n", false);
+            }
+            self->shake_running_.store(false);
+            vTaskDelete(nullptr);
+        }, "chassis_shake", 3072, this, 4, nullptr);
+
+        if (rc != pdPASS) {
+            shake_running_.store(false);
+            ESP_LOGW(TAG, "Failed to create chassis_shake task");
+        }
     }
 
     virtual void ControlChassisLight(int mode) override {

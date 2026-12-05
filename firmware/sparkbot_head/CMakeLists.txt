@@ -6,6 +6,9 @@ cmake_minimum_required(VERSION 3.16)
 
 set(PROJECT_VER "2.0.0")
 
+# Force Ninja response files on Windows to avoid 32KB CreateProcess command-line limit
+set(CMAKE_NINJA_FORCE_RESPONSE_FILE 1 CACHE INTERNAL "Force Ninja response files")
+
 # Add this line to disable the specific warning
 add_compile_options(-Wno-missing-field-initializers)
 

@@ -42,6 +42,9 @@ class HubWsClient {
     private val _arenaScores = MutableStateFlow(TankProtocol.ArenaScores())
     val arenaScores: StateFlow<TankProtocol.ArenaScores> = _arenaScores.asStateFlow()
 
+    private val _arenaCars = MutableStateFlow<Map<String, TankProtocol.ArenaCarSnapshot>>(emptyMap())
+    val arenaCars: StateFlow<Map<String, TankProtocol.ArenaCarSnapshot>> = _arenaCars.asStateFlow()
+
     private val _rttMs = MutableStateFlow<Long?>(null)
     val rttMs: StateFlow<Long?> = _rttMs.asStateFlow()
 
@@ -115,6 +118,7 @@ class HubWsClient {
                     }
                     is TankProtocol.ArenaState -> {
                         _arenaScores.value = msg.scores
+                        _arenaCars.value = msg.cars
                         val car = msg.cars[desiredCarId]
                         _boundCarOnline.value = car?.online == true
                         if (car != null) {
@@ -177,6 +181,38 @@ class HubWsClient {
     fun sendEstop(): Boolean = sendRaw(TankProtocol.encodeEstop(desiredCarId))
 
     fun sendDance(): Boolean = sendRaw("""{"type":"dance","car_id":"$desiredCarId"}""")
+
+    fun sendShake(emotion: String = "loving", message: String = "Hello $desiredCarId!"): Boolean {
+        val safeEmo = emotion.replace("\"", "")
+        val safeMsg = message.replace("\"", "")
+        return sendRaw("""{"type":"shake","car_id":"$desiredCarId","emotion":"$safeEmo","status":"$desiredCarId · SELECTED","message":"$safeMsg"}""")
+    }
+
+    fun sendEmotion(emotion: String, statusLabel: String = "", message: String = ""): Boolean {
+        val safeEmo = emotion.replace("\"", "")
+        val safeStatus = (statusLabel.ifBlank { "$desiredCarId · ${safeEmo.uppercase()}" }).replace("\"", "")
+        val safeMsg = message.replace("\"", "")
+        return sendRaw("""{"type":"emotion","car_id":"$desiredCarId","emotion":"$safeEmo","status":"$safeStatus","message":"$safeMsg"}""")
+    }
+
+    fun sendGameEvent(event: String, message: String = ""): Boolean {
+        val safeEv = event.replace("\"", "")
+        val safeMsg = message.replace("\"", "")
+        return sendRaw("""{"type":"game_event","car_id":"$desiredCarId","event":"$safeEv","message":"$safeMsg"}""")
+    }
+
+    fun reconnectNow() {
+        val h: String
+        val p: Int
+        val c: String
+        synchronized(lock) {
+            disconnectLocked()
+            h = desiredHost
+            p = desiredPort
+            c = desiredCarId
+        }
+        start(h, p, c)
+    }
 
     fun sendLight(mode: Int): Boolean {
         val m = mode.coerceIn(2, 8)

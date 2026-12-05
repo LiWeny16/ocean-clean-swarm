@@ -18,6 +18,7 @@ public:
     static TankRemoteClient& GetInstance();
 
     void Start();
+    bool IsConnected() const { return connected_.load(); }
 
 private:
     TankRemoteClient();
@@ -32,6 +33,9 @@ private:
     bool RunWebSocketSession(const std::string& host, int port);
 
     void HandleIncomingText(const char* data, size_t len);
+    void ApplyDisplayFeedback(const std::string& emotion, const std::string& status,
+                              const std::string& message, const std::string& notify,
+                              const std::string& sound);
     bool SendJsonString(const std::string& json_str);
     void SendTelemetry();
 

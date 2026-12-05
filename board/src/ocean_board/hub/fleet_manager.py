@@ -12,6 +12,19 @@ from ocean_board.protocol import CarPoseSnapshot, CarTelemetry, clamp_axis
 
 logger = logging.getLogger(__name__)
 
+# Game state -> SparkBot LCD emotion & status presets
+GAME_EMOTION_PRESETS: dict[str, tuple[str, str, str]] = {
+    "idle": ("neutral", "STANDBY", ""),
+    "selected": ("loving", "SELECTED", "popup"),
+    "playing": ("cool", "PLAYING", ""),
+    "ai_cruising": ("thinking", "AI BOT", ""),
+    "scored": ("laughing", "SCORED!", "success"),
+    "arm_busy": ("surprised", "ARM BUSY", ""),
+    "paused": ("sleepy", "PAUSED", ""),
+    "estop": ("shocked", "E-STOP!", "vibration"),
+    "victory": ("happy", "VICTORY!", "success"),
+}
+
 
 @dataclass
 class CarSlot:
@@ -26,6 +39,7 @@ class CarSlot:
     last_cmd_ts: float = 0.0
     last_motion: tuple[float, float] = (0.0, 0.0)
     locked: bool = False
+    claimed_by: str = ""
     pose: CarPoseSnapshot = field(default_factory=CarPoseSnapshot)
 
     @property
@@ -156,6 +170,70 @@ class FleetManager:
             return False
         return await self._send_json(slot.ws, payload)
 
+    async def send_shake(
+        self,
+        car_id: str,
+        emotion: str = "loving",
+        status: str = "",
+        message: str = "",
+        sound: str = "popup",
+    ) -> bool:
+        payload: dict[str, Any] = {
+            "type": "shake",
+            "emotion": emotion,
+            "status": status or f"{car_id} · SELECTED",
+            "sound": sound,
+        }
+        if message:
+            payload["message"] = message
+        return await self.send_command(car_id, payload)
+
+    async def send_emotion(
+        self,
+        car_id: str,
+        emotion: str,
+        status: str = "",
+        message: str = "",
+        notify: str = "",
+        sound: str = "",
+    ) -> bool:
+        payload: dict[str, Any] = {"type": "emotion", "emotion": emotion}
+        if status:
+            payload["status"] = status
+        if message:
+            payload["message"] = message
+        if notify:
+            payload["notify"] = notify
+        if sound:
+            payload["sound"] = sound
+        return await self.send_command(car_id, payload)
+
+    async def send_game_event(self, car_id: str, event: str, message: str = "") -> bool:
+        preset = GAME_EMOTION_PRESETS.get(event)
+        if not preset:
+            return False
+        emotion, status_tag, sound = preset
+        status = f"{car_id} · {status_tag}"
+        if event in ("selected", "scored"):
+            return await self.send_shake(
+                car_id,
+                emotion=emotion,
+                status=status,
+                message=message,
+                sound=sound,
+            )
+        return await self.send_emotion(
+            car_id,
+            emotion=emotion,
+            status=status,
+            message=message,
+            sound=sound,
+        )
+
+    def set_claimed_by(self, car_id: str, client_name: str) -> None:
+        if car_id in self._slots:
+            self._slots[car_id].claimed_by = client_name
+
     async def watchdog_tick(self) -> None:
         now = time.monotonic()
         timeout_s = self._config.game.player_cmd_timeout_s
@@ -179,6 +257,7 @@ class FleetManager:
                 "charging": tel.charging if tel else False,
                 "rssi": tel.rssi if tel else 0,
                 "locked": slot.locked,
+                "claimed_by": slot.claimed_by,
                 "pose": slot.pose.model_dump(),
             }
         return result
