@@ -1,5 +1,6 @@
 package com.digua.sparkbotrc.ui
 
+import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -66,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import com.digua.sparkbotrc.server.ServerStatus
 import com.digua.sparkbotrc.server.TankProtocol
 import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 
 @Composable
@@ -110,6 +112,23 @@ fun CockpitScreen(
     val context = LocalContext.current
     val boundSnapshot = arenaCars[selectedCarId]
     val penaltyState = boundSnapshot?.penaltyState ?: "NORMAL"
+    var faceReaction by remember(selectedCarId) { mutableStateOf<Pair<String, Long>?>(null) }
+    LaunchedEffect(faceReaction) {
+        if (faceReaction != null) {
+            delay(2200)
+            faceReaction = null
+        }
+    }
+    fun react(expression: String) {
+        faceReaction = expression to SystemClock.uptimeMillis()
+    }
+    val faceExpression = rememberDiguaExpression(
+        carId = selectedCarId,
+        snapshot = boundSnapshot,
+        matchState = matchState,
+        online = clientConnected,
+        reaction = faceReaction?.first
+    )
 
     var prevPenalty by remember { mutableStateOf(penaltyState) }
     LaunchedEffect(penaltyState) {
@@ -210,6 +229,7 @@ fun CockpitScreen(
                         .weight(1.2f)
                         .fillMaxHeight(),
                     hubMode = hubMode,
+                    faceExpression = faceExpression,
                     joystickXY = joystickXY,
                     selectedSpeedGear = selectedSpeedGear,
                     selectedLightMode = selectedLightMode,
@@ -235,10 +255,12 @@ fun CockpitScreen(
                     },
                     onDanceClick = {
                         GameHaptics.actionPulse(context)
+                        react("happy")
                         onDanceClick()
                     },
                     onEmergencyStop = {
                         GameHaptics.penaltyAlert(context)
+                        react("shocked")
                         onEmergencyStop()
                     }
                 )
@@ -651,6 +673,7 @@ internal fun SteerStickPanel(
 private fun CenterConsolePanel(
     modifier: Modifier,
     hubMode: Boolean,
+    faceExpression: String,
     joystickXY: Pair<Float, Float>,
     selectedSpeedGear: Float,
     selectedLightMode: Int,
@@ -695,7 +718,7 @@ private fun CenterConsolePanel(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                // Differential drive readout
+                // Head display alongside the differential drive readout.
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = CockpitColors.SurfaceElevated,
@@ -705,30 +728,35 @@ private fun CenterConsolePanel(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = String.format(Locale.US, "L %+d%%", leftPct),
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (leftPct == 0) CockpitColors.TextSecondary else CockpitColors.PrimaryCyan
-                        )
-                        Text(
-                            text = motionSummary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (leftPct == 0 && rightPct == 0) CockpitColors.TextSecondary else CockpitColors.Emerald
-                        )
-                        Text(
-                            text = String.format(Locale.US, "R %+d%%", rightPct),
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (rightPct == 0) CockpitColors.TextSecondary else CockpitColors.PrimaryCyan
-                        )
+                        DiguaFace(faceExpression, Modifier.size(46.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = motionSummary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (leftPct == 0 && rightPct == 0) CockpitColors.TextSecondary else CockpitColors.Emerald
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(
+                                    text = String.format(Locale.US, "L %+d%%", leftPct),
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (leftPct == 0) CockpitColors.TextSecondary else CockpitColors.PrimaryCyan
+                                )
+                                Text(
+                                    text = String.format(Locale.US, "R %+d%%", rightPct),
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (rightPct == 0) CockpitColors.TextSecondary else CockpitColors.PrimaryCyan
+                                )
+                            }
+                        }
                     }
                 }
 

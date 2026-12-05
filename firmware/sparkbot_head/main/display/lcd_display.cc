@@ -1,5 +1,6 @@
 #include "lcd_display.h"
 #include "assets/lang_config.h"
+#include "digua_face.h"
 #include "settings.h"
 
 #include <vector>
@@ -290,6 +291,10 @@ MipiLcdDisplay::MipiLcdDisplay(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel
 }
 
 LcdDisplay::~LcdDisplay() {
+    if (digua_face_) {
+        DisplayLockGuard lock(this);
+        digua_face_.reset();
+    }
     // 然后再清理 LVGL 对象
     if (content_ != nullptr) {
         lv_obj_del(content_);
@@ -726,10 +731,17 @@ void LcdDisplay::SetPreviewImage(const lv_img_dsc_t* img_dsc) {
 void LcdDisplay::SetupUI() {
     DisplayLockGuard lock(this);
 
+#if CONFIG_BOARD_TYPE_ESP_SPARKBOT
+    constexpr bool use_digua_face = true;
+#else
+    constexpr bool use_digua_face = false;
+#endif
+    const auto background = use_digua_face ? lv_color_hex(digua_face::kRed) : current_theme_.background;
+    const auto text_color = use_digua_face ? lv_color_white() : current_theme_.text;
     auto screen = lv_screen_active();
     lv_obj_set_style_text_font(screen, fonts_.text_font, 0);
-    lv_obj_set_style_text_color(screen, current_theme_.text, 0);
-    lv_obj_set_style_bg_color(screen, current_theme_.background, 0);
+    lv_obj_set_style_text_color(screen, text_color, 0);
+    lv_obj_set_style_bg_color(screen, background, 0);
 
     /* Container */
     container_ = lv_obj_create(screen);
@@ -738,33 +750,45 @@ void LcdDisplay::SetupUI() {
     lv_obj_set_style_pad_all(container_, 0, 0);
     lv_obj_set_style_border_width(container_, 0, 0);
     lv_obj_set_style_pad_row(container_, 0, 0);
-    lv_obj_set_style_bg_color(container_, current_theme_.background, 0);
+    lv_obj_set_style_bg_color(container_, background, 0);
     lv_obj_set_style_border_color(container_, current_theme_.border, 0);
 
     /* Status bar */
     status_bar_ = lv_obj_create(container_);
     lv_obj_set_size(status_bar_, LV_HOR_RES, fonts_.text_font->line_height);
     lv_obj_set_style_radius(status_bar_, 0, 0);
-    lv_obj_set_style_bg_color(status_bar_, current_theme_.background, 0);
-    lv_obj_set_style_text_color(status_bar_, current_theme_.text, 0);
-    
+    lv_obj_set_style_bg_color(status_bar_, background, 0);
+    lv_obj_set_style_text_color(status_bar_, text_color, 0);
+
     /* Content */
     content_ = lv_obj_create(container_);
     lv_obj_set_scrollbar_mode(content_, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_style_radius(content_, 0, 0);
     lv_obj_set_width(content_, LV_HOR_RES);
     lv_obj_set_flex_grow(content_, 1);
-    lv_obj_set_style_pad_all(content_, 5, 0);
-    lv_obj_set_style_bg_color(content_, current_theme_.chat_background, 0);
-    lv_obj_set_style_border_color(content_, current_theme_.border, 0); // Border color for content
 
-    lv_obj_set_flex_flow(content_, LV_FLEX_FLOW_COLUMN); // 垂直布局（从上到下）
-    lv_obj_set_flex_align(content_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_SPACE_EVENLY); // 子对象居中对齐，等距分布
+    if (use_digua_face) {
+        // Center the animation in the 240 × 240 viewport behind the circular bezel.
+        lv_obj_add_flag(status_bar_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(content_, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_style_pad_all(content_, 0, 0);
+        lv_obj_set_style_border_width(content_, 0, 0);
+        lv_obj_set_style_bg_opa(content_, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(content_, background, 0);
+        digua_face_ = std::make_unique<DiguaFace>(content_, std::min(width_, height_));
+    } else {
+        lv_obj_set_style_pad_all(content_, 5, 0);
+        lv_obj_set_style_bg_color(content_, current_theme_.chat_background, 0);
+        lv_obj_set_style_border_color(content_, current_theme_.border, 0);
+        lv_obj_set_flex_flow(content_, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(content_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_SPACE_EVENLY);
+    }
 
     emotion_label_ = lv_label_create(content_);
     lv_obj_set_style_text_font(emotion_label_, &font_awesome_30_4, 0);
-    lv_obj_set_style_text_color(emotion_label_, current_theme_.text, 0);
+    lv_obj_set_style_text_color(emotion_label_, text_color, 0);
     lv_label_set_text(emotion_label_, FONT_AWESOME_MICROCHIP_AI);
+    if (use_digua_face) lv_obj_add_flag(emotion_label_, LV_OBJ_FLAG_HIDDEN);
 
     preview_image_ = lv_image_create(content_);
     lv_obj_set_size(preview_image_, width_ * 0.5, height_ * 0.5);
@@ -773,10 +797,11 @@ void LcdDisplay::SetupUI() {
 
     chat_message_label_ = lv_label_create(content_);
     lv_label_set_text(chat_message_label_, "");
-    lv_obj_set_width(chat_message_label_, LV_HOR_RES * 0.9); // 限制宽度为屏幕宽度的 90%
-    lv_label_set_long_mode(chat_message_label_, LV_LABEL_LONG_WRAP); // 设置为自动换行模式
-    lv_obj_set_style_text_align(chat_message_label_, LV_TEXT_ALIGN_CENTER, 0); // 设置文本居中对齐
-    lv_obj_set_style_text_color(chat_message_label_, current_theme_.text, 0);
+    lv_obj_set_width(chat_message_label_, use_digua_face ? 148 : LV_HOR_RES * 0.9);
+    lv_label_set_long_mode(chat_message_label_, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(chat_message_label_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_color(chat_message_label_, text_color, 0);
+    if (use_digua_face) lv_obj_align(chat_message_label_, LV_ALIGN_BOTTOM_MID, 0, -24);
 
     /* Status bar */
     lv_obj_set_flex_flow(status_bar_, LV_FLEX_FLOW_ROW);
@@ -789,12 +814,12 @@ void LcdDisplay::SetupUI() {
     network_label_ = lv_label_create(status_bar_);
     lv_label_set_text(network_label_, "");
     lv_obj_set_style_text_font(network_label_, fonts_.icon_font, 0);
-    lv_obj_set_style_text_color(network_label_, current_theme_.text, 0);
+    lv_obj_set_style_text_color(network_label_, text_color, 0);
 
     notification_label_ = lv_label_create(status_bar_);
     lv_obj_set_flex_grow(notification_label_, 1);
     lv_obj_set_style_text_align(notification_label_, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_color(notification_label_, current_theme_.text, 0);
+    lv_obj_set_style_text_color(notification_label_, text_color, 0);
     lv_label_set_text(notification_label_, "");
     lv_obj_add_flag(notification_label_, LV_OBJ_FLAG_HIDDEN);
 
@@ -802,22 +827,22 @@ void LcdDisplay::SetupUI() {
     lv_obj_set_flex_grow(status_label_, 1);
     lv_label_set_long_mode(status_label_, LV_LABEL_LONG_SCROLL_CIRCULAR);
     lv_obj_set_style_text_align(status_label_, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_color(status_label_, current_theme_.text, 0);
+    lv_obj_set_style_text_color(status_label_, text_color, 0);
     lv_label_set_text(status_label_, Lang::Strings::INITIALIZING);
     mute_label_ = lv_label_create(status_bar_);
     lv_label_set_text(mute_label_, "");
     lv_obj_set_style_text_font(mute_label_, fonts_.icon_font, 0);
-    lv_obj_set_style_text_color(mute_label_, current_theme_.text, 0);
+    lv_obj_set_style_text_color(mute_label_, text_color, 0);
 
     battery_label_ = lv_label_create(status_bar_);
     lv_label_set_text(battery_label_, "");
     lv_obj_set_style_text_font(battery_label_, fonts_.icon_font, 0);
-    lv_obj_set_style_text_color(battery_label_, current_theme_.text, 0);
+    lv_obj_set_style_text_color(battery_label_, text_color, 0);
 
     low_battery_popup_ = lv_obj_create(screen);
     lv_obj_set_scrollbar_mode(low_battery_popup_, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_set_size(low_battery_popup_, LV_HOR_RES * 0.9, fonts_.text_font->line_height * 2);
-    lv_obj_align(low_battery_popup_, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_size(low_battery_popup_, use_digua_face ? 152 : LV_HOR_RES * 0.9, fonts_.text_font->line_height * 2);
+    lv_obj_align(low_battery_popup_, LV_ALIGN_BOTTOM_MID, 0, use_digua_face ? -24 : 0);
     lv_obj_set_style_bg_color(low_battery_popup_, current_theme_.low_battery, 0);
     lv_obj_set_style_radius(low_battery_popup_, 10, 0);
     low_battery_label_ = lv_label_create(low_battery_popup_);
@@ -841,14 +866,19 @@ void LcdDisplay::SetPreviewImage(const lv_img_dsc_t* img_dsc) {
             lv_image_set_scale(preview_image_, 128 * width_ / img_dsc->header.w);
         }
         lv_obj_remove_flag(preview_image_, LV_OBJ_FLAG_HIDDEN);
-        // 隐藏emotion_label_
+        // 隐藏emotion_label_与digua_face_
         if (emotion_label_ != nullptr) {
             lv_obj_add_flag(emotion_label_, LV_OBJ_FLAG_HIDDEN);
         }
+        if (digua_face_ != nullptr) {
+            digua_face_->SetVisible(false);
+        }
     } else {
-        // 隐藏预览图片并显示emotion_label_
+        // 隐藏预览图片并恢复地瓜表情
         lv_obj_add_flag(preview_image_, LV_OBJ_FLAG_HIDDEN);
-        if (emotion_label_ != nullptr) {
+        if (digua_face_ != nullptr) {
+            digua_face_->SetVisible(true);
+        } else if (emotion_label_ != nullptr) {
             lv_obj_remove_flag(emotion_label_, LV_OBJ_FLAG_HIDDEN);
         }
     }
@@ -856,6 +886,21 @@ void LcdDisplay::SetPreviewImage(const lv_img_dsc_t* img_dsc) {
 #endif
 
 void LcdDisplay::SetEmotion(const char* emotion) {
+    if (emotion == nullptr) emotion = "neutral";
+#if !CONFIG_USE_WECHAT_MESSAGE_STYLE
+    if (digua_face_ != nullptr) {
+        DisplayLockGuard lock(this);
+        digua_face_->SetEmotion(emotion);
+        digua_face_->SetVisible(true);
+        if (emotion_label_ != nullptr) {
+            lv_obj_add_flag(emotion_label_, LV_OBJ_FLAG_HIDDEN);
+        }
+        if (preview_image_ != nullptr) {
+            lv_obj_add_flag(preview_image_, LV_OBJ_FLAG_HIDDEN);
+        }
+        return;
+    }
+#endif
     struct Emotion {
         const char* icon;
         const char* text;
@@ -921,6 +966,18 @@ void LcdDisplay::SetEmotion(const char* emotion) {
 
 void LcdDisplay::SetIcon(const char* icon) {
     DisplayLockGuard lock(this);
+#if !CONFIG_USE_WECHAT_MESSAGE_STYLE
+    if (digua_face_ != nullptr) {
+        digua_face_->SetVisible(true);
+        if (emotion_label_ != nullptr) {
+            lv_obj_add_flag(emotion_label_, LV_OBJ_FLAG_HIDDEN);
+        }
+        if (preview_image_ != nullptr) {
+            lv_obj_add_flag(preview_image_, LV_OBJ_FLAG_HIDDEN);
+        }
+        return;
+    }
+#endif
     if (emotion_label_ == nullptr) {
         return;
     }
@@ -938,6 +995,12 @@ void LcdDisplay::SetIcon(const char* icon) {
 
 void LcdDisplay::SetTheme(const std::string& theme_name) {
     DisplayLockGuard lock(this);
+#if !CONFIG_USE_WECHAT_MESSAGE_STYLE
+    if (digua_face_ != nullptr) {
+        Display::SetTheme(theme_name);
+        return;
+    }
+#endif
     
     if (theme_name == "dark" || theme_name == "DARK") {
         current_theme_ = DARK_THEME;

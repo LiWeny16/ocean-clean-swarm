@@ -26,6 +26,7 @@ fun PlayerCockpitScreen(
     onBack: () -> Unit, onSettings: () -> Unit, onAdmin: () -> Unit
 ) {
     val enabled = connected && matchState == "running" && car?.locked == false && car.penaltyState != "PENALTY"
+    val faceExpression = rememberDiguaExpression(carId, car, matchState, connected)
     var menu by remember { mutableStateOf(false) }
     LaunchedEffect(enabled) { if (!enabled) { onThrottle(0f); onSteer(0f) } }
     Box(Modifier.fillMaxSize().background(CockpitColors.Background)) {
@@ -46,9 +47,17 @@ fun PlayerCockpitScreen(
             }
             Column(Modifier.fillMaxWidth().weight(.48f), verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("${car?.score ?: 0} 分", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = CockpitColors.TextPrimary)
-                Text("泡沫 ${car?.foamCount ?: 0}  ·  瓶盖 ${car?.bottleCapCount ?: 0}  ·  鱼网 ${car?.fishingNetCount ?: 0}",
-                    color = CockpitColors.TextSecondary)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    DiguaFace(faceExpression, Modifier.size(56.dp))
+                    Column {
+                        Text("${car?.score ?: 0} 分", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = CockpitColors.TextPrimary)
+                        Text("泡沫 ${car?.foamCount ?: 0}  ·  瓶盖 ${car?.bottleCapCount ?: 0}  ·  鱼网 ${car?.fishingNetCount ?: 0}",
+                            color = CockpitColors.TextSecondary)
+                    }
+                }
                 Text(when {
                     !connected -> "连接中，小车已停止"
                     car?.penaltyState == "PENALTY" -> "惩罚 ${ceil(car.penaltyRemainingS).toInt()} 秒 · 摇杆已锁定"

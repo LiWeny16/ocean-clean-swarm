@@ -46,6 +46,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -242,6 +243,7 @@ fun ShipSelectScreen(
                             .fillMaxHeight(),
                         meta = meta,
                         snapshot = snap,
+                        matchState = matchState,
                         isSelected = isSelected,
                         isAiControlled = isAiControlled,
                         claimedByOther = claimedOther,
@@ -340,11 +342,19 @@ private fun ShipDockCard(
     modifier: Modifier,
     meta: DiguaShipMeta,
     snapshot: TankProtocol.ArenaCarSnapshot?,
+    matchState: String,
     isSelected: Boolean,
     isAiControlled: Boolean,
     claimedByOther: Boolean,
     onClick: () -> Unit
 ) {
+    val faceExpression = rememberDiguaExpression(
+        carId = meta.id,
+        snapshot = snapshot,
+        matchState = matchState,
+        online = snapshot?.online == true,
+        selected = isSelected
+    )
     val transition = rememberInfiniteTransition(label = "shipPulse")
     val bobOffset by transition.animateFloat(
         initialValue = -2.5f,
@@ -429,45 +439,34 @@ private fun ShipDockCard(
                 }
             }
 
-            // Stylized Ocean Boat Canvas Illustration
-            Canvas(
+            Box(
                 modifier = Modifier
                     .size(width = 88.dp, height = 64.dp)
-                    .padding(top = (bobOffset + 2.5f).dp)
+                    .graphicsLayer { translationY = bobOffset.dp.toPx() },
+                contentAlignment = Alignment.TopCenter
             ) {
-                val cw = size.width
-                val ch = size.height
-                // Water wake rings
-                drawArc(
-                    color = meta.accent.copy(alpha = if (isSelected) 0.65f else 0.28f),
-                    startAngle = 15f,
-                    sweepAngle = 150f,
-                    useCenter = false,
-                    topLeft = Offset(cw * 0.1f, ch * 0.58f),
-                    size = androidx.compose.ui.geometry.Size(cw * 0.8f, ch * 0.34f),
-                    style = Stroke(width = 3f)
-                )
-                // Hull
-                val hull = Path().apply {
-                    moveTo(cw * 0.16f, ch * 0.62f)
-                    lineTo(cw * 0.84f, ch * 0.62f)
-                    lineTo(cw * 0.72f, ch * 0.80f)
-                    lineTo(cw * 0.28f, ch * 0.80f)
-                    close()
+                Canvas(Modifier.matchParentSize()) {
+                    val cw = size.width
+                    val ch = size.height
+                    drawArc(
+                        color = meta.accent.copy(alpha = if (isSelected) 0.65f else 0.28f),
+                        startAngle = 15f,
+                        sweepAngle = 150f,
+                        useCenter = false,
+                        topLeft = Offset(cw * 0.1f, ch * 0.64f),
+                        size = androidx.compose.ui.geometry.Size(cw * 0.8f, ch * 0.34f),
+                        style = Stroke(width = 3f)
+                    )
+                    val hull = Path().apply {
+                        moveTo(cw * 0.16f, ch * 0.67f)
+                        lineTo(cw * 0.84f, ch * 0.67f)
+                        lineTo(cw * 0.72f, ch * 0.86f)
+                        lineTo(cw * 0.28f, ch * 0.86f)
+                        close()
+                    }
+                    drawPath(hull, color = meta.accent)
                 }
-                drawPath(hull, color = meta.accent)
-                // Cabin / SparkBot Screen
-                val cabin = Path().apply {
-                    moveTo(cw * 0.34f, ch * 0.62f)
-                    lineTo(cw * 0.42f, ch * 0.28f)
-                    lineTo(cw * 0.64f, ch * 0.28f)
-                    lineTo(cw * 0.70f, ch * 0.62f)
-                    close()
-                }
-                drawPath(cabin, color = CockpitColors.SandGold.copy(alpha = 0.92f))
-                // Cute eyes on SparkBot screen
-                drawCircle(CockpitColors.OceanDeep, radius = 3.2f, center = Offset(cw * 0.48f, ch * 0.45f))
-                drawCircle(CockpitColors.OceanDeep, radius = 3.2f, center = Offset(cw * 0.58f, ch * 0.45f))
+                DiguaFace(faceExpression, Modifier.size(46.dp))
             }
 
             // Ship Name + Telemetry / Role Badge

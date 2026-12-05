@@ -8,6 +8,9 @@
 #include <font_emoji.h>
 
 #include <atomic>
+#include <memory>
+
+class DiguaFace;
 
 // Theme color structure
 struct ThemeColors {
@@ -34,6 +37,7 @@ protected:
     lv_obj_t* container_ = nullptr;
     lv_obj_t* side_bar_ = nullptr;
     lv_obj_t* preview_image_ = nullptr;
+    std::unique_ptr<DiguaFace> digua_face_;
 
     DisplayFonts fonts_;
     ThemeColors current_theme_;
