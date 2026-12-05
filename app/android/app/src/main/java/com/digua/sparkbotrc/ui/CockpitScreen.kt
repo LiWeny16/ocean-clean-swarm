@@ -98,8 +98,15 @@ fun CockpitScreen(
     onDanceClick: () -> Unit,
     onEmergencyStop: () -> Unit,
     onRetryServer: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenAdmin: () -> Unit = {}
 ) {
+    if (hubMode) {
+        PlayerCockpitScreen(selectedCarId, matchState, matchRemainingS, arenaCars[selectedCarId],
+            hubConnected && clientConnected, joystickXY, onThrottleChanged, onSteerChanged,
+            onBackToDock, onOpenSettings, onOpenAdmin)
+        return
+    }
     val context = LocalContext.current
     val boundSnapshot = arenaCars[selectedCarId]
     val penaltyState = boundSnapshot?.penaltyState ?: "NORMAL"
@@ -470,7 +477,7 @@ private fun TelemetryBar(
 }
 
 @Composable
-private fun ThrottleStickPanel(
+internal fun ThrottleStickPanel(
     modifier: Modifier,
     throttleY: Float,
     onThrottleChanged: (Float) -> Unit
@@ -550,7 +557,7 @@ private fun ThrottleStickPanel(
 }
 
 @Composable
-private fun SteerStickPanel(
+internal fun SteerStickPanel(
     modifier: Modifier,
     steerX: Float,
     onSteerChanged: (Float) -> Unit

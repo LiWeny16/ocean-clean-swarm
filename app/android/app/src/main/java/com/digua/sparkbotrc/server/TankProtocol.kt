@@ -163,8 +163,10 @@ object TankProtocol {
         @SerialName("penalty_state") val penaltyState: String = "NORMAL",
         @SerialName("speed_cap") val speedCap: Float = 1.0f,
         val score: Int = 0,
-        @SerialName("plastic_count") val plasticCount: Int = 0,
-        @SerialName("net_count") val netCount: Int = 0,
+        @SerialName("foam_count") val foamCount: Int = 0,
+        @SerialName("bottle_cap_count") val bottleCapCount: Int = 0,
+        @SerialName("fishing_net_count") val fishingNetCount: Int = 0,
+        @SerialName("penalty_remaining_s") val penaltyRemainingS: Float = 0f,
         @SerialName("claimed_by") val claimedBy: String = "",
         val pose: ArenaCarPose = ArenaCarPose()
     )
@@ -174,9 +176,9 @@ object TankProtocol {
         @SerialName("car_id") val carId: String = "",
         val role: String = "player",
         val score: Int = 0,
-        val plastic: Int = 0,
-        val net: Int = 0,
-        val bonus: Int = 0,
+        val foam: Int = 0,
+        @SerialName("bottle_cap") val bottleCap: Int = 0,
+        @SerialName("fishing_net") val fishingNet: Int = 0,
         @SerialName("total_items") val totalItems: Int = 0,
         @SerialName("penalty_state") val penaltyState: String = "NORMAL",
         val online: Boolean = false,
@@ -187,6 +189,7 @@ object TankProtocol {
     data class ArenaState(
         val type: String = "arena_state",
         val ts: Double = 0.0,
+        @SerialName("protocol_version") val protocolVersion: Int = 2,
         @SerialName("match_state") val matchState: String = "idle",
         @SerialName("remaining_s") val remainingS: Float = 100f,
         val scores: ArenaScores = ArenaScores(),

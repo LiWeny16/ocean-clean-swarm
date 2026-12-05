@@ -16,7 +16,9 @@ class MockDualArmHandler(DualArmHandler):
     async def handle_piper_x(self, action: str, params: dict[str, Any]) -> str:
         logger.info("[MOCK PiPER-X] action=%s params=%s", action, params)
         if action == "spawn_trash":
-            trash_type = params.get("trash_type", "plastic")
+            trash_type = params.get("trash_type", "")
+            if trash_type not in ("foam", "bottle_cap", "fishing_net"):
+                raise ValueError("Unsupported trash category")
             pose = params.get("target_pose", {})
             await asyncio.sleep(0.25)
             return f"mock piper_x spawned {trash_type} at ({pose.get('x', 0):.2f}, {pose.get('y', 0):.2f})"

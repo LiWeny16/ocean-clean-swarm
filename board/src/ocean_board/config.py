@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Literal
 
 import yaml
 from pydantic import BaseModel, Field
 
-CarRole = Literal["player", "ai_safe", "ai_risky", "ai_current"]
+CarRole = Literal["player", "ai_safe", "ai_risky"]
+TrashType = Literal["foam", "bottle_cap", "fishing_net"]
 
 
 class NetworkConfig(BaseModel):
@@ -17,6 +19,7 @@ class NetworkConfig(BaseModel):
     ws_port: int = 8765
     udp_discover_port: int = 8766
     web_port: int = 8080
+    admin_pin_env: str = "OCEAN_ADMIN_PIN"
 
 
 class CameraConfig(BaseModel):
@@ -35,44 +38,57 @@ class IslandConfig(BaseModel):
 
 
 class WhirlpoolConfig(BaseModel):
-    cx: float = 0.42
-    cy: float = 0.70
+    cx: float = 0.50
+    cy: float = 0.49
     rx: float = 0.16
     ry: float = 0.07
 
 
 class ZoneConfig(BaseModel):
-    label: str = "A"
-    multiplier: int = 1
+    label: str
+    trash_type: TrashType
+    score: int = Field(gt=0)
     polygon: list[tuple[float, float]]
+    exclude: list[str] = Field(default_factory=list)
+
+    @property
+    def rect(self) -> tuple[float, float, float, float]:
+        xs, ys = zip(*self.polygon)
+        return min(xs), min(ys), max(xs), max(ys)
 
 
 class ArenaConfig(BaseModel):
     width_m: float = 1.80
     height_m: float = 0.90
     corner_marker_ids: list[int] = Field(default_factory=lambda: [10, 11, 12, 13])
-    harbor_rect: tuple[float, float, float, float] = (0.0, 0.17, 0.14, 0.73)
-    buoy_y_min: float = 0.04
-    buoy_y_max: float = 0.86
+    harbor_rect: tuple[float, float, float, float] = (0.03, 0.17, 0.17, 0.73)
+    buoy_y_min: float = 0.05
+    buoy_y_max: float = 0.85
     islands: list[IslandConfig] = Field(default_factory=list)
     whirlpool: WhirlpoolConfig = Field(default_factory=WhirlpoolConfig)
-    arm_zone_rect: tuple[float, float, float, float] = (0.815, 0.365, 0.985, 0.535)
+    arm_zone_rect: tuple[float, float, float, float] = (0.825, 0.395, 0.995, 0.565)
     zones: dict[str, ZoneConfig] = Field(default_factory=dict)
 
 
 class TrashTypeConfig(BaseModel):
-    base_points: int = 1
+    points: int = Field(gt=0)
 
 
 class CarDefinition(BaseModel):
     role: CarRole = "player"
     marker_id: int
     mac: str = ""
+    spawn: tuple[float, float] = (0.1, 0.69)
 
 
 class ArmConfig(BaseModel):
     mode: Literal["hub", "client"] = "hub"
-    endpoints: dict[str, str] = Field(default_factory=lambda: {"piper_x": "", "a03": ""})
+    endpoints: dict[str, str] = Field(
+        default_factory=lambda: {"piper_x": "", "a03": ""}
+    )
+    # Calibrate these in runtime coordinates (bottom-left, metres) before live arm use.
+    safe_drop_points: list[tuple[float, float]] = Field(default_factory=list)
+    swept_rect: tuple[float, float, float, float] | None = None
 
 
 class DogConfig(BaseModel):
@@ -82,7 +98,7 @@ class DogConfig(BaseModel):
 
 
 class PenaltyConfig(BaseModel):
-    car_size_m: float = 0.07
+    car_size_m: float = 0.08
     area_threshold: float = 0.30
     debounce_s: float = 0.20
     penalty_duration_s: float = 3.0
@@ -91,11 +107,16 @@ class PenaltyConfig(BaseModel):
 
 
 class GameConfig(BaseModel):
-    duration_s: float = 100.0
+    duration_s: float = Field(default=100.0, gt=0)
     score_settle_s: float = 1.5
     spawn_40s_at_elapsed: float = 40.0
     spawn_70s_at_elapsed: float = 70.0
     min_trash_for_70s_refill: int = 3
+    extra_refill_enabled: bool = False
+    initial_per_type: int = Field(default=2, ge=0)
+    refill_per_type: int = Field(default=1, ge=0)
+    # Mock/demo only: a disconnected arm must never report a live spawn as successful.
+    manual_trash_setup: bool = False
     loop_hz: float = 15.0
     state_broadcast_hz: float = 8.0
     player_cmd_timeout_s: float = 0.8
@@ -107,9 +128,9 @@ class AppConfig(BaseModel):
     arena: ArenaConfig = Field(default_factory=ArenaConfig)
     trash_types: dict[str, TrashTypeConfig] = Field(
         default_factory=lambda: {
-            "plastic": TrashTypeConfig(base_points=1),
-            "net": TrashTypeConfig(base_points=2),
-            "bonus": TrashTypeConfig(base_points=4),
+            "foam": TrashTypeConfig(points=2),
+            "bottle_cap": TrashTypeConfig(points=4),
+            "fishing_net": TrashTypeConfig(points=6),
         }
     )
     cars: dict[str, CarDefinition] = Field(default_factory=dict)
@@ -123,8 +144,89 @@ def default_config_path() -> Path:
     return Path(__file__).resolve().parents[2] / "config" / "arena.yaml"
 
 
+def apply_print_map(raw: dict, source: dict) -> dict:
+    """Convert the print contract (top-left cm) once to runtime bottom-left metres."""
+    m = source["map"]
+    if (m["origin"], m["x_direction"], m["y_direction"]) != (
+        "top_left",
+        "right",
+        "down",
+    ):
+        raise ValueError("Unsupported print-map coordinate system")
+    h = m["height_cm"]
+
+    def point(p):
+        return round(p[0] / 100, 6), round((h - p[1]) / 100, 6)
+
+    def rect(element):
+        cx, cy = element["center_cm"]
+        w, ht = element["size_cm"]
+        x0, y1 = point((cx - w / 2, cy - ht / 2))
+        x1, y0 = point((cx + w / 2, cy + ht / 2))
+        return x0, y0, x1, y1
+
+    names = {
+        "upper_a": "A_top",
+        "lower_a": "A_bot",
+        "lower_b": "B_bot",
+        "lower_c": "C_bot",
+    }
+    zones = {}
+    types = {}
+    for z in source["scoring_zones"]:
+        x0, y0, x1, y1 = rect(z)
+        name = names[z["id"]]
+        zones[name] = dict(
+            label=name[0],
+            trash_type=z["trash_type"],
+            score=z["score"],
+            polygon=[(x0, y0), (x1, y0), (x1, y1), (x0, y1)],
+            exclude=[names[e] for e in z["exclude"]],
+        )
+        types[z["trash_type"]] = {"points": z["score"]}
+    wp = source["whirlpool"]
+    cx, cy = point(wp["center_cm"])
+    raw["arena"] = {
+        **raw.get("arena", {}),
+        "width_m": m["width_cm"] / 100,
+        "height_m": h / 100,
+        "harbor_rect": rect(source["harbor"]),
+        "buoy_y_min": point((0, source["boundaries"]["bottom_y_cm"]))[1],
+        "buoy_y_max": point((0, source["boundaries"]["top_y_cm"]))[1],
+        "islands": [{"name": i["id"], "rect": rect(i)} for i in source["islands"]],
+        "arm_zone_rect": rect(source["robot_arm"]),
+        "zones": zones,
+        "whirlpool": dict(
+            cx=cx, cy=cy, rx=wp["radius_cm"][0] / 100, ry=wp["radius_cm"][1] / 100
+        ),
+    }
+    raw["trash_types"] = types
+    v = source["vehicle"]
+    if len(raw["cars"]) != v["count"] or v["width_cm"] != v["height_cm"]:
+        raise ValueError(
+            "Map requires four square vehicles matching configured car slots"
+        )
+    for car, p in zip(raw["cars"].values(), v["spawn_centers_cm"]):
+        car["spawn"] = point(p)
+    rules = source["hazard_rules"]
+    raw["penalty"] = dict(
+        car_size_m=v["width_cm"] / 100,
+        area_threshold=rules["overlap_threshold"],
+        debounce_s=rules["debounce_seconds"],
+        penalty_duration_s=rules["penalty_seconds"],
+        recovery_speed_cap=rules["recovery_speed_ratio"],
+        exit_confirm_s=rules["recovery_confirm_seconds"],
+    )
+    raw.setdefault("game", {})["score_settle_s"] = source["scoring_rules"][
+        "settle_seconds"
+    ]
+    return raw
+
+
 def load_config(path: str | Path | None = None) -> AppConfig:
     cfg_path = Path(path) if path else default_config_path()
-    with cfg_path.open("r", encoding="utf-8") as f:
-        raw = yaml.safe_load(f) or {}
+    raw = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
+    if map_path := raw.pop("map_file", None):
+        source = json.loads((cfg_path.parent / map_path).read_text(encoding="utf-8"))
+        raw = apply_print_map(raw, source)
     return AppConfig.model_validate(raw)

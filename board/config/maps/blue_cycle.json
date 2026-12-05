@@ -1,0 +1,244 @@
+{
+  "map": {
+    "width_cm": 180,
+    "height_cm": 90,
+    "pixels_per_cm": 60,
+    "dpi": 152.4,
+    "origin": "top_left",
+    "x_direction": "right",
+    "y_direction": "down"
+  },
+  "vehicle": {
+    "width_cm": 8,
+    "height_cm": 8,
+    "count": 4,
+    "spawn_centers_cm": [
+      [
+        10,
+        21
+      ],
+      [
+        10,
+        37
+      ],
+      [
+        10,
+        53
+      ],
+      [
+        10,
+        69
+      ]
+    ]
+  },
+  "harbor": {
+    "center_cm": [
+      10,
+      45
+    ],
+    "size_cm": [
+      14,
+      56
+    ],
+    "render": false
+  },
+  "islands": [
+    {
+      "id": "island_left",
+      "center_cm": [
+        38,
+        66
+      ],
+      "size_cm": [
+        11.5,
+        11.5
+      ],
+      "collision": "rectangle"
+    },
+    {
+      "id": "island_upper",
+      "center_cm": [
+        111,
+        17
+      ],
+      "size_cm": [
+        7,
+        7
+      ],
+      "collision": "rectangle"
+    },
+    {
+      "id": "island_lower",
+      "center_cm": [
+        76,
+        70
+      ],
+      "size_cm": [
+        7,
+        7
+      ],
+      "collision": "rectangle"
+    },
+    {
+      "id": "island_rdk",
+      "center_cm": [
+        122,
+        58
+      ],
+      "size_cm": [
+        15,
+        15
+      ],
+      "collision": "rectangle"
+    }
+  ],
+  "robot_arm": {
+    "center_cm": [
+      91,
+      42
+    ],
+    "size_cm": [
+      17,
+      17
+    ],
+    "collision": "rectangle",
+    "render": false,
+    "swept_motion_envelope_cm": null
+  },
+  "whirlpool": {
+    "shape": "ellipse",
+    "center_cm": [
+      50,
+      41
+    ],
+    "size_cm": [
+      32,
+      14
+    ],
+    "radius_cm": [
+      16,
+      7
+    ],
+    "hazard": true
+  },
+  "boundaries": {
+    "top_y_cm": 5,
+    "bottom_y_cm": 85,
+    "rope_x_range_cm": [
+      18,
+      175
+    ],
+    "buoy_spacing_cm": 9,
+    "buoy_size_cm": [
+      2.8,
+      3.4
+    ],
+    "buoy_anchor": "rope_center",
+    "render_y_jitter_cm": 0
+  },
+  "scoring_zones": [
+    {
+      "id": "upper_a",
+      "center_cm": [
+        158,
+        22
+      ],
+      "size_cm": [
+        32,
+        26
+      ],
+      "trash_type": "foam",
+      "score": 2,
+      "exclude": []
+    },
+    {
+      "id": "lower_a",
+      "center_cm": [
+        158,
+        59
+      ],
+      "size_cm": [
+        32,
+        32
+      ],
+      "trash_type": "foam",
+      "score": 2,
+      "exclude": [
+        "lower_b",
+        "lower_c"
+      ]
+    },
+    {
+      "id": "lower_b",
+      "center_cm": [
+        158,
+        59
+      ],
+      "size_cm": [
+        24,
+        24
+      ],
+      "trash_type": "bottle_cap",
+      "score": 4,
+      "exclude": [
+        "lower_c"
+      ]
+    },
+    {
+      "id": "lower_c",
+      "center_cm": [
+        158,
+        59
+      ],
+      "size_cm": [
+        16,
+        16
+      ],
+      "trash_type": "fishing_net",
+      "score": 6,
+      "exclude": []
+    }
+  ],
+  "hazard_rules": {
+    "overlap_threshold": 0.3,
+    "debounce_seconds": 0.2,
+    "penalty_seconds": 3,
+    "penalty_light": "red",
+    "penalty_light_hz": 2,
+    "recovery_light": "white",
+    "recovery_light_hz": 1,
+    "recovery_speed_ratio": 0.5,
+    "recovery_confirm_seconds": 0.5,
+    "score_during_recovery": false
+  },
+  "scoring_rules": {
+    "position_reference": "trash_center",
+    "settle_seconds": 1.5,
+    "wrong_category_score": 0,
+    "allow_repeat_scoring": false,
+    "boundary_convention": "rectangles: min inclusive, max exclusive; exclude children before scoring",
+    "rounded_art_corners": "Scoring remains rectangular, including rounded-corner ocean pixels inside engineering rectangle."
+  },
+  "schema_version": "1.0.0",
+  "land_art": {
+    "left_range_x_cm": [
+      0,
+      17
+    ],
+    "right_range_x_cm": [
+      176,
+      180
+    ],
+    "collision": false
+  },
+  "rendering": {
+    "seed": 20261206,
+    "alpha_threshold": 16,
+    "rounded_corners_are_art_only": true,
+    "color_space": "sRGB",
+    "bleed_mm": 0,
+    "island_material": "sand",
+    "zone_corner_radius_cm": 2.2,
+    "layer_support": "All visible pixels clipped to configured geometric bounding boxes; ellipse alpha clipped to ellipse. Inclusive pixel samples represent half-open bboxes."
+  }
+}

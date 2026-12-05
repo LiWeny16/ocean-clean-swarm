@@ -1,6 +1,8 @@
 package com.digua.sparkbotrc
 
 import android.os.Bundle
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -78,6 +80,8 @@ class MainActivity : ComponentActivity() {
                     val observer = LifecycleEventObserver { _, event ->
                         if (event == Lifecycle.Event.ON_RESUME) {
                             vm.onAppResumed()
+                        } else if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                            vm.emergencyStop()
                         }
                     }
                     lifecycleOwner.lifecycle.addObserver(observer)
@@ -158,6 +162,10 @@ class MainActivity : ComponentActivity() {
                             onDogReactClick = { ev -> vm.triggerDogReact(ev) },
                             onDanceClick = vm::triggerDance,
                             onEmergencyStop = vm::emergencyStop,
+                            onOpenAdmin = {
+                                vm.emergencyStop()
+                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://${settings.hubHost}:8080/admin")))
+                            },
                             onRetryServer = vm::retryServer,
                             onOpenSettings = {
                                 vm.refreshLocalIps()

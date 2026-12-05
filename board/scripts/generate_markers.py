@@ -1,4 +1,4 @@
-"""Generate printable 2cm x 2cm ArUco markers for A1..A5 cars and 4 arena corners."""
+"""Generate printable 2cm x 2cm ArUco markers for A1..A4 cars and 4 arena corners."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def build_tile(aruco_dict: cv2.aruco.Dictionary, marker_id: int, label: str, siz
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Generate 2cm x 2cm ArUco tags for A1..A5")
+    parser = argparse.ArgumentParser(description="Generate 2cm x 2cm ArUco tags for A1..A4")
     parser.add_argument("--out", type=Path, default=Path("output/markers"))
     parser.add_argument("--size-mm", type=float, default=20.0)
     args = parser.parse_args()
@@ -56,7 +56,6 @@ def main() -> None:
         (2, "A2"),
         (3, "A3"),
         (4, "A4"),
-        (5, "A5-AI"),
         (10, "CORNER-BL"),
         (11, "CORNER-BR"),
         (12, "CORNER-TR"),

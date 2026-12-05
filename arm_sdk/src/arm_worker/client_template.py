@@ -20,12 +20,13 @@ class DualArmHandler:
     async def handle_piper_x(self, action: str, params: dict[str, Any]) -> str:
         logger.info("[PiPER-X] Executing action=%s params=%s", action, params)
         if action == "spawn_trash":
-            trash_type = params.get("trash_type", "plastic")
+            trash_type = params.get("trash_type", "")
+            if trash_type not in ("foam", "bottle_cap", "fishing_net"):
+                raise ValueError("Unsupported trash category")
             pose = params.get("target_pose", {})
             logger.info("[PiPER-X] Spawning %s at (x=%.3f, y=%.3f, z=%.3f)", trash_type, float(pose.get("x", 0.0)), float(pose.get("y", 0.0)), float(pose.get("z", 0.05)))
-        # TODO: Call PiPER-X SDK / gripper API here
-        await asyncio.sleep(0.5)
-        return f"piper_x finished {action}"
+        # Implement placement and a confirmed safe home pose in the hardware adapter.
+        raise NotImplementedError("PiPER-X hardware adapter not configured; use MockDualArmHandler for simulation")
 
     async def handle_a03(self, action: str, params: dict[str, Any]) -> str:
         logger.info("[Qingyu A03] Executing action=%s params=%s", action, params)

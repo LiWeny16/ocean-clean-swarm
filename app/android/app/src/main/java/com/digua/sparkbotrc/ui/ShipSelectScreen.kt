@@ -161,20 +161,6 @@ fun ShipSelectScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        val a5Online = arenaCars["A5"]?.online == true
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = CockpitColors.SandGold.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, CockpitColors.SandGold.copy(alpha = 0.45f))
-                        ) {
-                            Text(
-                                text = if (a5Online) "A5洋流号 在线扰动" else "A5洋流号 待机",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = CockpitColors.SandGold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
 
                         Surface(
                             onClick = {

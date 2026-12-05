@@ -47,11 +47,11 @@
 
 | 目录 | 负责范围 | 运行环境 | 协同注意点 |
 | --- | --- | --- | --- |
-| `board/` | RDK S100 唯一主控（`GameEngine`、《蓝色循环》计分/惩罚规则、视觉 ArUco/垃圾识别、2D A* 避障、5 车调度、`A5` 洋流扰动、Web 裁判大屏 `:8080`、WS Hub `:8765`） | 地瓜 RDK S100 (Ubuntu aarch64, Python 3.10 + `uv`) | 配置集中于 `board/config/arena.yaml`，改规则务必补 `board/tests/` |
+| `board/` | RDK S100 唯一主控（`GameEngine`、《蓝色循环》计分/惩罚规则、视觉 ArUco/垃圾识别、2D A* 避障、4 车调度、分类固定计分、Web 裁判大屏 `:8080`、WS Hub `:8765`） | 地瓜 RDK S100 (Ubuntu aarch64, Python 3.10 + `uv`) | 设备配置在 `board/config/arena.yaml`，地图与规则在 `board/config/maps/blue_cycle.json`，改规则务必补 `board/tests/` |
 | `arm_sdk/` | 松灵 PiPER-X 投球与擎羽 A03 机械臂客户端（`/ws/arm`）及 Mock | 机械臂主机 / RDK | 通过 `/ws/arm` 对接，非必要不改 `board/` 内部引擎 |
 | `dog_sdk/` | Vbot 机器狗语音播报、屏幕表情与动作桥接（`/ws/dog`） | Vbot 机载端 (ROS2 Humble) | 保持单实例运行 `vbot_worker.py` |
 | `app/android/` | 「蓝色循环 · 地瓜号」Android Jetpack Compose 遥控 App（海港选船大厅 + 单船海洋小岛驾驶舱 + 震动反馈） | Android 手机 (`com.digua.sparkbotrc`) | 启动后连接 `/ws/app` 先选船再登船，严禁恢复“单机同时抢控全队”逻辑 |
-| `firmware/` | 5 台小车统一固件：`sparkbot_head` (ESP32-S3) + `tracked_chassis` (ESP32-C2) | Windows ESP-IDF v6.0.2 | 纯本地控制（已移除云端绑定）；底盘保留 `w9` 红闪惩罚 / `w10` 白闪脱困灯效 |
+| `firmware/` | 4 台小车统一固件：`sparkbot_head` (ESP32-S3) + `tracked_chassis` (ESP32-C2) | Windows ESP-IDF v6.0.2 | 纯本地控制（已移除云端绑定）；底盘保留 `w9` 红闪惩罚 / `w10` 白闪脱困灯效 |
 | `docs/` & `README.md` | 系统架构图、WebSocket 协议、总览文档 | Markdown | 规则/端口/灯效变更时随节点同步更新 |
 
 ---

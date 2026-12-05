@@ -1,0 +1,93 @@
+{
+  "status": "PASS_WITH_NOTES",
+  "config_sha256": "943b2dd683e740cf8820c91c73b247fe21191df73e169056557e8e3b153e2242",
+  "baseline": "references/map_config_before_island_expansion.json",
+  "units": "cm",
+  "measurement": "Axis-aligned boundary distances/projections; buoy rope centre lines are boundaries.",
+  "rendered_geometry": "Actual alpha >=16 mask bounds; hidden arm base uses verified engineering geometry.",
+  "clearances": [
+    {
+      "id": "whirlpool_to_arm_horizontal",
+      "label": "漩涡 → 机械臂底座（水平）",
+      "before_cm": 16.5,
+      "after_cm": 16.5,
+      "change_cm": 0.0,
+      "actual_raster_cm": 16.5,
+      "raster_error_cm": 0.0
+    },
+    {
+      "id": "arm_to_rdk_horizontal_projection",
+      "label": "机械臂底座 → RDK 岛（水平投影）",
+      "before_cm": 15.5,
+      "after_cm": 15.0,
+      "change_cm": -0.5,
+      "actual_raster_cm": 15.0,
+      "raster_error_cm": 0.0
+    },
+    {
+      "id": "left_island_to_bottom_boundary",
+      "label": "左岛 → 下浮标线",
+      "before_cm": 13.75,
+      "after_cm": 13.25,
+      "change_cm": -0.5,
+      "actual_raster_cm": 13.25,
+      "raster_error_cm": 0.0
+    },
+    {
+      "id": "lower_island_to_bottom_boundary",
+      "label": "中下岛 → 下浮标线",
+      "before_cm": 12.0,
+      "after_cm": 11.5,
+      "change_cm": -0.5,
+      "actual_raster_cm": 11.5,
+      "raster_error_cm": 0.0
+    },
+    {
+      "id": "rdk_to_bottom_boundary",
+      "label": "RDK 岛 → 下浮标线",
+      "before_cm": 20.0,
+      "after_cm": 19.5,
+      "change_cm": -0.5,
+      "actual_raster_cm": 19.5,
+      "raster_error_cm": 0.0
+    },
+    {
+      "id": "whirlpool_to_top_boundary",
+      "label": "漩涡 → 上浮标线",
+      "before_cm": 29.0,
+      "after_cm": 29.0,
+      "change_cm": 0.0,
+      "actual_raster_cm": 29.0,
+      "raster_error_cm": 0.0
+    },
+    {
+      "id": "between_recycling_zones",
+      "label": "上下回收区之间",
+      "before_cm": 8.0,
+      "after_cm": 8.0,
+      "change_cm": 0.0,
+      "actual_raster_cm": 8.0,
+      "raster_error_cm": 0.0
+    },
+    {
+      "id": "upper_island_to_top_boundary",
+      "label": "中上岛 → 上浮标线",
+      "before_cm": 9.0,
+      "after_cm": 8.5,
+      "change_cm": -0.5,
+      "actual_raster_cm": 8.5,
+      "raster_error_cm": 0.0
+    }
+  ],
+  "vehicle_size_cm": [
+    8,
+    8
+  ],
+  "vehicle_diagonal_cm": 11.313708498984761,
+  "routing_status": "PASS",
+  "limitations": [
+    "投影净宽不是完整路径的最小通行宽度。",
+    "回收色区非障碍，其间距不等同实体夹道。",
+    "未模拟定位误差、车辆动力学、多车、推送或机械臂运动范围。"
+  ]
+}

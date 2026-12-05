@@ -42,15 +42,15 @@ class CarSlot:
     last_seen_ts: float = 0.0
     last_cmd_ts: float = 0.0
     last_motion: tuple[float, float] = (0.0, 0.0)
-    locked: bool = False
+    locked: bool = True
     claimed_by: str = ""
     pose: CarPoseSnapshot = field(default_factory=CarPoseSnapshot)
 
     # 《蓝色循环》 competition state per car
     score: int = 0
-    plastic_count: int = 0
-    net_count: int = 0
-    bonus_count: int = 0
+    foam_count: int = 0
+    fishing_net_count: int = 0
+    bottle_cap_count: int = 0
     penalty_state: PenaltyState = "NORMAL"
     penalty_until_ts: float = 0.0
     danger_enter_ts: float | None = None
@@ -63,7 +63,7 @@ class CarSlot:
 
 
 class FleetManager:
-    """Manages the 5 uniform-firmware ESP32 SparkBots (A1..A4 competitive + A5 ocean current)."""
+    """Manages the four uniform-firmware ESP32 SparkBots (A1..A4)."""
 
     def __init__(self, config: AppConfig) -> None:
         self._config = config
@@ -73,6 +73,7 @@ class FleetManager:
                 role=defn.role,
                 marker_id=defn.marker_id,
                 configured_mac=defn.mac.strip().lower(),
+                pose=CarPoseSnapshot(x=defn.spawn[0], y=defn.spawn[1], visible=False),
             )
             for car_id, defn in config.cars.items()
         }
@@ -87,15 +88,15 @@ class FleetManager:
     def reset_match_stats(self) -> None:
         for slot in self._slots.values():
             slot.score = 0
-            slot.plastic_count = 0
-            slot.net_count = 0
-            slot.bonus_count = 0
+            slot.foam_count = 0
+            slot.fishing_net_count = 0
+            slot.bottle_cap_count = 0
             slot.penalty_state = "NORMAL"
             slot.penalty_until_ts = 0.0
             slot.danger_enter_ts = None
             slot.safe_exit_ts = None
             slot.speed_cap = 1.0
-            slot.locked = False
+            slot.locked = True
 
     def set_role(self, car_id: str, role: CarRole) -> bool:
         slot = self._slots.get(car_id)
@@ -111,6 +112,8 @@ class FleetManager:
         if cid in self._slots:
             return cid
 
+        if cid:
+            return None
         mac = tel.mac.strip().lower()
         if mac:
             for slot_id, slot in self._slots.items():
@@ -187,7 +190,7 @@ class FleetManager:
         elif state == "RECOVERY":
             slot.locked = False
             slot.speed_cap = self._config.penalty.recovery_speed_cap
-            await self.send_command(car_id, {"type": "speed", "coeff": slot.speed_cap})
+            await self.send_command(car_id, {"type": "speed", "coeff": 1.0})
             await self.send_command(car_id, {"type": "light", "mode": 10})  # 1Hz white flash
             await self.send_game_event(car_id, "recovery", message="Exit Danger (50% Speed)")
         else:
@@ -276,14 +279,6 @@ class FleetManager:
             return False
         emotion, status_tag, sound = preset
         status = f"{car_id} · {status_tag}"
-        if event in ("selected", "scored"):
-            return await self.send_shake(
-                car_id,
-                emotion=emotion,
-                status=status,
-                message=message,
-                sound=sound,
-            )
         return await self.send_emotion(
             car_id,
             emotion=emotion,
@@ -323,10 +318,11 @@ class FleetManager:
                 "locked": slot.locked,
                 "penalty_state": slot.penalty_state,
                 "speed_cap": slot.speed_cap,
+                "penalty_remaining_s": round(max(0, slot.penalty_until_ts - time.monotonic()), 1) if slot.penalty_state == "PENALTY" else 0.0,
                 "score": slot.score,
-                "plastic_count": slot.plastic_count,
-                "net_count": slot.net_count,
-                "bonus_count": slot.bonus_count,
+                "foam_count": slot.foam_count,
+                "fishing_net_count": slot.fishing_net_count,
+                "bottle_cap_count": slot.bottle_cap_count,
                 "claimed_by": slot.claimed_by,
                 "pose": slot.pose.model_dump(),
             }

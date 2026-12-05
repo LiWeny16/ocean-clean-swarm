@@ -167,14 +167,14 @@ class MockArenaBackend:
         self._paste_marker(canvas, 12, w - margin, margin, 48)
         self._paste_marker(canvas, 13, margin, margin, 48)
 
-        # Synthetic cars A1..A5 + plastic/net/bonus trash items
+        # Synthetic cars A1..A4 + foam/bottle_cap/fishing_net trash items
         t = time.monotonic() - self._t0
-        for idx in range(5):
+        for idx in range(4):
             cx = int(w * (0.14 + 0.16 * idx) + 25 * math.sin(t * 0.7 + idx))
             cy = int(h * (0.30 + 0.12 * (idx % 3)) + 20 * math.cos(t * 0.6 + idx))
             self._paste_marker(canvas, idx + 1, cx, cy, 38)
 
-        # Draw sample blue plastic (1pt), yellow net (2pt), purple bonus (4pt) circles away from car markers
+        # Draw sample blue foam (2pt), yellow bottle_cap (4pt), purple fishing_net (6pt) circles away from car markers
         samples = [
             ((230, 120, 20), (int(w * 0.25), int(h * 0.20))),
             ((230, 120, 20), (int(w * 0.42), int(h * 0.72))),

@@ -1,4 +1,4 @@
-# 统一 WebSocket 核心协议规范 (v1.0)
+# 统一 WebSocket 核心协议规范 (v2.0)
 
 - **服务端地址**：`ws://192.168.1.221:8765`
 - **编码格式**：UTF-8 JSON 文本帧
@@ -8,7 +8,7 @@
 
 | 端点路径 | 接入角色 | 说明 |
 | --- | --- | --- |
-| `/ws` 或 `/ws/car` | 5 台 ESP32 SparkBot (`A1`–`A5`) | 保持与 v2.0.0 固件完全兼容并扩展 `car_id` / `set_car_id` / `shake` / `emotion` |
+| `/ws` 或 `/ws/car` | 4 台 ESP32 SparkBot (`A1`–`A4`) | 保持与 v2.0.0 固件完全兼容并扩展 `car_id` / `set_car_id` / `shake` / `emotion` |
 | `/ws/app` | 4 台 Android 遥控 App | 选择绑定 `A1`–`A4` 后下发遥控指令，接收状态快照 |
 | `/ws/arm` | 机械臂服务（PiPER-X & 擎羽 A03） | 接收 RDK 主控异步任务，回报执行状态与结果 |
 | `/ws/dog` | Vbot 机器狗 (`192.168.1.116`) | 接收游戏进度联动事件，触发高音量中文语音、屏幕表情、灯效与头部/原地动作 |
@@ -39,7 +39,7 @@
   "uptime_s": 42
 }
 ```
-  > 注：如果小车尚未写入 `car_id`（为空字符串），RDK 会依据 `mac` 在 `board/config/arena.yaml` 中查找分配的 `A1`–`A5`，并自动通过 `set_car_id` 写入小车 NVS。
+  > 注：如果小车尚未写入 `car_id`（为空字符串），RDK 会依据 `mac` 在 `board/config/arena.yaml` 中查找分配的 `A1`–`A4`，并自动通过 `set_car_id` 写入小车 NVS。
 
 - **配置回执 `config_ack`**：`{"type": "config_ack", "ok": true, "message": "saved"}`
 - **心跳回显 `pong`**：`{"type": "pong", "ts": 1733400000000}`
@@ -61,59 +61,67 @@
 
 ---
 
-## 二、Android App 通道 (`/ws/app`)
+## 二、Android App 与管理员通道 (`/ws/app`)
 
-### 1. App -> RDK 主控
+v2 不兼容旧垃圾枚举和倍率：删除 `plastic/net/bonus`、`multiplier`、`ai_current`，统一为 `foam/bottle_cap/fishing_net`、固定分类积分与四台车 A1–A4。更新主控时应同时更新手机 App 和机械臂适配器。
 
-- **绑定/认领小车 `bind_car`**（仅允许认领玩家车 `A1`–`A4`）：
+### 玩家消息
+
 ```json
-{"type": "bind_car", "car_id": "A1", "client_name": "phone-1"}
-```
-- **运动与辅助控制**（携带或默认作用于已绑定的 `car_id`）：
-```json
-{"type": "move", "car_id": "A1", "x": 0.45, "y": 0.80}
-{"type": "speed", "car_id": "A1", "coeff": 0.75}
-{"type": "light", "car_id": "A1", "mode": 3}
-{"type": "dance", "car_id": "A1"}
-{"type": "estop", "car_id": "A1"}
-{"type": "match_start", "mode": "2p2ai"}
-{"type": "match_pause"}
-{"type": "match_resume"}
-{"type": "match_reset"}
-{"type": "ping", "ts": 1733400000000}
+{"type":"bind_car","car_id":"A1","client_name":"phone-1"}
+{"type":"move","x":0.45,"y":0.80}
+{"type":"unbind_car"}
+{"type":"ping","ts":1733400000000}
 ```
 
-### 2. RDK 主控 -> App
+只能绑定未被其他会话认领的真人车。客户端名称相同也不能抢占；控制目标必须是当前会话绑定的车。松开摇杆、退后台、断开会话和心跳超时均停车。内部 `estop` 只作用于绑定车，用作生命周期停车；普通玩家界面不展示急停、复位、地图或实时排名。
 
-- **绑定回执 `bind_ack`**：
+### 管理员验证与管理消息
+
 ```json
-{"type": "bind_ack", "ok": true, "car_id": "A1", "message": "bound to A1"}
+{"type":"admin_login","pin":"由管理员输入"}
 ```
-- **周期状态快照 `arena_state`**（5Hz–10Hz 或状态变化时推送）：
+
+服务器使用环境变量 `OCEAN_ADMIN_PIN` 校验，未配置拒绝授权；回包 `{"type":"admin_ack","ok":true}`。权限绑定 WebSocket 会话，重连后重新登录，失败后至少等待 2 秒。PIN 不进入状态快照。未登录发送管理命令返回 `{"type":"error","code":"admin_required"}`。
+
+```json
+{"type":"match_start","mode":"2p2ai"}
+{"type":"match_pause"}
+{"type":"match_resume"}
+{"type":"match_finish"}
+{"type":"match_reset"}
+{"type":"estop_all"}
+{"type":"set_car_role","car_id":"A3","role":"ai_safe"}
+{"type":"set_game_params","duration_s":100}
+{"type":"arm_spawn"}
+```
+
+`mode`：`2p2ai / 3p1ai / 4p0ai`；`role`：`player / ai_safe / ai_risky`。角色与时长只能在 idle/finished 修改，时长范围 10–600 秒。`arm_spawn` 仅在暂停且机械臂空闲时补投每类 1 件。`estop_all` 锁住四台小车并停止机械臂。机械臂长任务不会阻塞同一管理连接接收急停。
+
+回包 `match_ack` 含 `ok`、`cmd`、`match_state`、`message`；开始失败保持暂停并返回原因。`speed/light/dance/motor_config/shake/emotion/game_event/dog_react` 属于管理命令。底盘动作还受锁车与惩罚限制。
+
+### 状态快照
+
+以下示例只展开 A1，实际 `cars` 与 `leaderboard` 包含四台车：
+
 ```json
 {
-  "type": "arena_state",
-  "ts": 1733400000.12,
-  "match_state": "running",
-  "scores": {"A": 10, "B": 20, "C": 0, "total": 30},
-  "bound_car": "A1",
-  "cars": {
-    "A1": {
-      "role": "player",
-      "online": true,
-      "battery_pct": 85,
-      "rssi": -50,
-      "locked": false,
-      "pose": {"x": 0.62, "y": 0.41, "yaw_deg": 45.0, "visible": true}
-    }
-  },
-  "arms": {
-    "piper_x": {"online": true, "state": "idle"},
-    "a03": {"online": true, "state": "idle"}
-  }
+  "type":"arena_state","protocol_version":2,"ts":1733400000.12,
+  "match_state":"running","elapsed_s":17.5,"remaining_s":82.5,
+  "scores":{"A":2,"B":4,"C":6,"total":12},
+  "recycled_counts":{"foam":1,"bottle_cap":1,"fishing_net":1},
+  "leaderboard":[{"car_id":"A1","role":"player","score":12,"foam":1,"bottle_cap":1,"fishing_net":1,"total_items":3,"rank":1,"penalty_state":"NORMAL","online":true}],
+  "bound_car":"A1",
+  "cars":{"A1":{"role":"player","online":true,"locked":false,"score":12,"foam_count":1,"bottle_cap_count":1,"fishing_net_count":1,"penalty_state":"NORMAL","penalty_remaining_s":0,"speed_cap":1.0,"pose":{"x":0.62,"y":0.41,"yaw_deg":45.0,"visible":true}}},
+  "trash_items":[{"uid":"T1","type":"fishing_net","x":1.58,"y":0.31,"zone":"C_bot","potential_points":6,"last_pusher":"A1","scored":true}],
+  "arm_busy":false,"last_error":"",
+  "arms":{"piper_x":{"online":true,"state":"idle"},"a03":{"online":false,"state":"offline"}}
 }
 ```
-- **兼容透传**：若 App 在“直连单车调试模式”直接连小车，协议与通道一完全一致。
+
+`match_state`：idle/preparing/running/paused/finished。`penalty_state`：NORMAL/PENALTY/RECOVERY。`potential_points` 是当前中心位置的正确分类分值，错区或区外为 0，不代表已经结算。`rank` 按积分、回收数排序，可并列（例如 1,1,3,4）。
+
+世界坐标仍为左下角原点、米、Y 向上；与印刷 JSON 的转换及边界约定见 [地图说明](../maps/blue-cycle/README.md)。恢复速度由主控运动轴缩放一次至 50%，不叠加第二次固件限速。
 
 ---
 
@@ -179,17 +187,17 @@
   "arm_id": "piper_x",
   "action": "spawn_trash",
   "params": {
-    "trash_type": "plastic",
+    "trash_type": "foam",
     "target_pose": {"x": 0.65, "y": 0.42, "z": 0.05}
   },
   "timeout_s": 10.0
 }
 ```
   常见 `action` 约定（可在联调中扩展）：
-  - `spawn_trash`：按 `trash_type`（`plastic` | `net`）将目标投放到安全避障落点 `target_pose`
-  - `home`：回到安全待机位
+  - `spawn_trash`：按 `trash_type`（`foam` | `bottle_cap` | `fishing_net`）将目标投放到安全避障落点 `target_pose`
+  - `home`：回到安全待机位，必须确认执行完成后才返回 succeeded；主控收到该结果才解锁车辆并开始/继续计时
   - `pick_and_place`：从 `source_pose` / `source_zone` 抓取并放置到 `target_pose` / `target_zone`
-  - `sort_trash`：按 `trash_type` / `target_zone`（`A` | `B` | `C`）执行预设分拣动作
+  - `sort_trash`：按 `trash_type` / `target_zone`（`A_top` | `A_bot` | `B_bot` | `C_bot`）执行预设分拣动作
   - `open_gripper` / `close_gripper`：夹爪调试
   - `estop`：**最高优先级急停**（无视当前队列，立即停机）
   - `resume`：解除急停恢复待机

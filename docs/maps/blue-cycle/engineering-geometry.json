@@ -1,0 +1,378 @@
+{
+  "map_origin_on_layout_px": [
+    110,
+    155
+  ],
+  "pixels_per_cm_in_layout": 10,
+  "elements": [
+    {
+      "id": "harbor",
+      "bounds_cm": [
+        3.0,
+        17.0,
+        17.0,
+        73.0
+      ],
+      "center_cm": [
+        10,
+        45
+      ],
+      "size_cm": [
+        14,
+        56
+      ],
+      "svg_bounds_px": [
+        140.0,
+        325.0,
+        280.0,
+        885.0
+      ]
+    },
+    {
+      "id": "island_left",
+      "bounds_cm": [
+        32.25,
+        60.25,
+        43.75,
+        71.75
+      ],
+      "center_cm": [
+        38,
+        66
+      ],
+      "size_cm": [
+        11.5,
+        11.5
+      ],
+      "svg_bounds_px": [
+        432.5,
+        757.5,
+        547.5,
+        872.5
+      ]
+    },
+    {
+      "id": "island_upper",
+      "bounds_cm": [
+        107.5,
+        13.5,
+        114.5,
+        20.5
+      ],
+      "center_cm": [
+        111,
+        17
+      ],
+      "size_cm": [
+        7,
+        7
+      ],
+      "svg_bounds_px": [
+        1185.0,
+        290.0,
+        1255.0,
+        360.0
+      ]
+    },
+    {
+      "id": "island_lower",
+      "bounds_cm": [
+        72.5,
+        66.5,
+        79.5,
+        73.5
+      ],
+      "center_cm": [
+        76,
+        70
+      ],
+      "size_cm": [
+        7,
+        7
+      ],
+      "svg_bounds_px": [
+        835.0,
+        820.0,
+        905.0,
+        890.0
+      ]
+    },
+    {
+      "id": "island_rdk",
+      "bounds_cm": [
+        114.5,
+        50.5,
+        129.5,
+        65.5
+      ],
+      "center_cm": [
+        122,
+        58
+      ],
+      "size_cm": [
+        15,
+        15
+      ],
+      "svg_bounds_px": [
+        1255.0,
+        660.0,
+        1405.0,
+        810.0
+      ]
+    },
+    {
+      "id": "robot_arm",
+      "bounds_cm": [
+        82.5,
+        33.5,
+        99.5,
+        50.5
+      ],
+      "center_cm": [
+        91,
+        42
+      ],
+      "size_cm": [
+        17,
+        17
+      ],
+      "svg_bounds_px": [
+        935.0,
+        490.0,
+        1105.0,
+        660.0
+      ]
+    },
+    {
+      "id": "whirlpool",
+      "bounds_cm": [
+        34.0,
+        34.0,
+        66.0,
+        48.0
+      ],
+      "center_cm": [
+        50,
+        41
+      ],
+      "size_cm": [
+        32,
+        14
+      ],
+      "svg_bounds_px": [
+        450.0,
+        495.0,
+        770.0,
+        635.0
+      ]
+    },
+    {
+      "id": "upper_a",
+      "bounds_cm": [
+        142.0,
+        9.0,
+        174.0,
+        35.0
+      ],
+      "center_cm": [
+        158,
+        22
+      ],
+      "size_cm": [
+        32,
+        26
+      ],
+      "svg_bounds_px": [
+        1530.0,
+        245.0,
+        1850.0,
+        505.0
+      ]
+    },
+    {
+      "id": "lower_a",
+      "bounds_cm": [
+        142.0,
+        43.0,
+        174.0,
+        75.0
+      ],
+      "center_cm": [
+        158,
+        59
+      ],
+      "size_cm": [
+        32,
+        32
+      ],
+      "svg_bounds_px": [
+        1530.0,
+        585.0,
+        1850.0,
+        905.0
+      ]
+    },
+    {
+      "id": "lower_b",
+      "bounds_cm": [
+        146.0,
+        47.0,
+        170.0,
+        71.0
+      ],
+      "center_cm": [
+        158,
+        59
+      ],
+      "size_cm": [
+        24,
+        24
+      ],
+      "svg_bounds_px": [
+        1570.0,
+        625.0,
+        1810.0,
+        865.0
+      ]
+    },
+    {
+      "id": "lower_c",
+      "bounds_cm": [
+        150.0,
+        51.0,
+        166.0,
+        67.0
+      ],
+      "center_cm": [
+        158,
+        59
+      ],
+      "size_cm": [
+        16,
+        16
+      ],
+      "svg_bounds_px": [
+        1610.0,
+        665.0,
+        1770.0,
+        825.0
+      ]
+    }
+  ],
+  "clearances_cm": {
+    "whirlpool_to_arm_horizontal": 16.5,
+    "arm_to_rdk_horizontal_projection": 15.0,
+    "left_island_to_bottom_boundary": 13.25,
+    "lower_island_to_bottom_boundary": 11.5,
+    "rdk_to_bottom_boundary": 19.5,
+    "whirlpool_to_top_boundary": 29.0,
+    "between_recycling_zones": 8.0,
+    "upper_island_to_top_boundary": 8.5
+  },
+  "clearance_annotations": [
+    [
+      "whirlpool_to_arm_horizontal",
+      [
+        66.0,
+        41,
+        82.5,
+        41
+      ],
+      [
+        0,
+        -38
+      ]
+    ],
+    [
+      "arm_to_rdk_horizontal_projection",
+      [
+        99.5,
+        51.5,
+        114.5,
+        51.5
+      ],
+      [
+        0,
+        -33
+      ]
+    ],
+    [
+      "between_recycling_zones",
+      [
+        138,
+        35.0,
+        138,
+        43.0
+      ],
+      [
+        -40,
+        -14
+      ]
+    ],
+    [
+      "lower_island_to_bottom_boundary",
+      [
+        87,
+        73.5,
+        87,
+        85
+      ],
+      [
+        54,
+        -10
+      ]
+    ],
+    [
+      "left_island_to_bottom_boundary",
+      [
+        25.5,
+        71.75,
+        25.5,
+        85
+      ],
+      [
+        -50,
+        -10
+      ]
+    ],
+    [
+      "rdk_to_bottom_boundary",
+      [
+        135,
+        65.5,
+        135,
+        85
+      ],
+      [
+        18,
+        -8
+      ]
+    ],
+    [
+      "whirlpool_to_top_boundary",
+      [
+        50,
+        5,
+        50,
+        34.0
+      ],
+      [
+        -46,
+        -8
+      ]
+    ],
+    [
+      "upper_island_to_top_boundary",
+      [
+        101.5,
+        5,
+        101.5,
+        13.5
+      ],
+      [
+        -45,
+        -5
+      ]
+    ]
+  ]
+}

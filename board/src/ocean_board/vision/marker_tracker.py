@@ -10,7 +10,7 @@ from ocean_board.protocol import CarPoseSnapshot
 
 
 class MarkerTracker:
-    """Tracks 2cm x 2cm overhead ArUco tags for A1..A5 and arena corner homography."""
+    """Tracks 2cm x 2cm overhead ArUco tags for A1..A4 and arena corner homography."""
 
     def __init__(self, config: AppConfig) -> None:
         self._config = config
@@ -59,7 +59,7 @@ class MarkerTracker:
         if mat is not None:
             self._homography = mat
 
-    def _px_to_world(self, px: float, py: float, img_w: int, img_h: int) -> tuple[float, float]:
+    def pixel_to_world(self, px: float, py: float, img_w: int, img_h: int) -> tuple[float, float]:
         if self._homography is not None:
             pt = np.array([[[px, py]]], dtype=np.float32)
             mapped = cv2.perspectiveTransform(pt, self._homography)[0][0]
@@ -90,10 +90,9 @@ class MarkerTracker:
             center = pts.mean(axis=0)
             # Top edge midpoint (between corner 0 and 1) defines forward direction
             front_mid = (pts[0] + pts[1]) * 0.5
-            dx = float(front_mid[0] - center[0])
-            dy = float(-(front_mid[1] - center[1]))  # image y points down -> invert for world +Y
-            yaw_deg = round(math.degrees(math.atan2(dy, dx)), 1)
-            wx, wy = self._px_to_world(float(center[0]), float(center[1]), img_w, img_h)
+            wx, wy = self.pixel_to_world(float(center[0]), float(center[1]), img_w, img_h)
+            fx, fy = self.pixel_to_world(float(front_mid[0]), float(front_mid[1]), img_w, img_h)
+            yaw_deg = round(math.degrees(math.atan2(fy - wy, fx - wx)), 1)
             poses[car_id] = CarPoseSnapshot(x=wx, y=wy, yaw_deg=yaw_deg, visible=True)
 
         return poses

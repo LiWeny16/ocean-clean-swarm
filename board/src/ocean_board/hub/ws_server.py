@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import hmac
+import time
 import logging
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
@@ -40,6 +43,8 @@ class AppClientSession:
     ws: ServerConnection
     bound_car_id: str | None = None
     client_name: str = ""
+    is_admin: bool = False
+    auth_retry_after: float = 0.0
 
 
 class HubWsServer:
@@ -61,6 +66,7 @@ class HubWsServer:
         self._state_provider = state_provider
         self._match_command_handler = match_command_handler
         self._app_sessions: dict[int, AppClientSession] = {}
+        self._command_tasks: set[asyncio.Task] = set()
         self._ws_server: Any = None
         self._udp_transport: asyncio.DatagramTransport | None = None
 
@@ -86,6 +92,9 @@ class HubWsServer:
         )
 
     async def stop(self) -> None:
+        for task in self._command_tasks:
+            task.cancel()
+        await asyncio.gather(*self._command_tasks, return_exceptions=True)
         if self._udp_transport is not None:
             self._udp_transport.close()
             self._udp_transport = None
@@ -105,7 +114,9 @@ class HubWsServer:
             except Exception:
                 stale.append(key)
         for key in stale:
-            self._app_sessions.pop(key, None)
+            session = self._app_sessions.get(key)
+            if session and session.bound_car_id:
+                await self._fleet.send_stop(session.bound_car_id)
 
     async def _handle_connection(self, ws: ServerConnection) -> None:
         path = ws.request.path if ws.request else "/ws"
@@ -155,21 +166,45 @@ class HubWsServer:
                     raw = json.loads(message)
                 except json.JSONDecodeError:
                     continue
-                await self._handle_app_message(session, raw)
+                if raw.get("type") in ("match_start", "arm_spawn"):
+                    # Do not block this socket's pause/estop while waiting for hardware replies.
+                    task = asyncio.create_task(self._handle_app_message(session, raw))
+                    self._command_tasks.add(task)
+                    task.add_done_callback(self._command_tasks.discard)
+                else:
+                    await self._handle_app_message(session, raw)
         except ConnectionClosed:
             pass
         finally:
             if session.bound_car_id:
+                await self._fleet.send_stop(session.bound_car_id)
                 self._fleet.set_claimed_by(session.bound_car_id, "")
             self._app_sessions.pop(ws_key, None)
             logger.info("Android App disconnected (%s)", session.bound_car_id)
 
     async def _handle_app_message(self, session: AppClientSession, raw: dict[str, Any]) -> None:
         msg_type = raw.get("type")
+        if msg_type == "admin_login":
+            expected = os.environ.get(self._config.network.admin_pin_env, "")
+            allowed = time.monotonic() >= session.auth_retry_after
+            session.is_admin = bool(expected) and allowed and hmac.compare_digest(
+                expected.encode(), str(raw.get("pin", "")).encode())
+            if not session.is_admin:
+                session.auth_retry_after = time.monotonic() + 2
+            await session.ws.send(json.dumps({"type": "admin_ack", "ok": session.is_admin}))
+            return
+        privileged = {"match_start", "match_pause", "match_resume", "match_reset", "match_finish",
+                      "estop_all", "set_car_role", "set_game_params", "arm_spawn", "dog_react",
+                      "shake", "speed", "light", "dance", "motor_config", "emotion", "game_event"}
+        if msg_type in privileged and not session.is_admin:
+            await session.ws.send(json.dumps({"type": "error", "code": "admin_required"}))
+            return
         if msg_type == "bind_car":
             car_id = str(raw.get("car_id", "")).strip().upper()
             slot = self._fleet.get_slot(car_id)
-            if not slot or slot.role != "player":
+            claimed = any(other is not session and other.bound_car_id == car_id
+                          for other in self._app_sessions.values())
+            if not slot or slot.role != "player" or claimed:
                 await session.ws.send(
                     json.dumps(
                         {
@@ -182,11 +217,12 @@ class HubWsServer:
                 )
                 return
             if session.bound_car_id and session.bound_car_id != car_id:
+                await self._fleet.send_stop(session.bound_car_id)
                 self._fleet.set_claimed_by(session.bound_car_id, "")
             session.bound_car_id = car_id
             session.client_name = str(raw.get("client_name", "")) or f"app-{id(session.ws)}"
             self._fleet.set_claimed_by(car_id, session.client_name)
-            shook = await self._fleet.send_game_event(
+            feedback_sent = await self._fleet.send_game_event(
                 car_id,
                 "selected",
                 message=f"Player bound {car_id}",
@@ -197,7 +233,7 @@ class HubWsServer:
                         "type": "bind_ack",
                         "ok": True,
                         "car_id": car_id,
-                        "message": f"bound to {car_id}" + (" (shake ack)" if shook else " (offline)"),
+                        "message": f"bound to {car_id}" + (" (display ack)" if feedback_sent else " (offline)"),
                     }
                 )
             )
@@ -222,7 +258,7 @@ class HubWsServer:
             )
             return
 
-        if msg_type in ("match_start", "match_pause", "match_resume", "match_reset", "set_car_role"):
+        if msg_type in ("match_start", "match_pause", "match_resume", "match_reset", "match_finish", "set_car_role", "set_game_params", "estop_all", "arm_spawn"):
             if self._match_command_handler is not None:
                 reply = await self._match_command_handler(raw)
                 if reply is not None:
@@ -233,8 +269,14 @@ class HubWsServer:
         target_car = str(raw.get("car_id") or session.bound_car_id or "").strip().upper()
         if not target_car:
             return
+        if not session.is_admin and target_car != session.bound_car_id:
+            await session.ws.send(json.dumps({"type": "error", "code": "car_not_bound"}))
+            return
 
         if msg_type == "move":
+            if self._state_provider and self._state_provider(None).get("match_state") != "running":
+                await self._fleet.send_stop(target_car)
+                return
             await self._fleet.send_move(
                 target_car,
                 float(raw.get("x", 0.0)),
@@ -245,6 +287,9 @@ class HubWsServer:
             await self._fleet.send_stop(target_car)
             await self._fleet.send_game_event(target_car, "estop", message="Emergency Stop!")
         elif msg_type == "shake":
+            slot = self._fleet.get_slot(target_car)
+            if slot is None or slot.locked or slot.penalty_state != "NORMAL":
+                return
             await self._fleet.send_shake(
                 target_car,
                 emotion=str(raw.get("emotion", "loving")),
@@ -269,7 +314,7 @@ class HubWsServer:
             )
         elif msg_type in ("speed", "light", "dance", "motor_config"):
             slot = self._fleet.get_slot(target_car)
-            if slot and slot.role == "player":
+            if slot and slot.penalty_state == "NORMAL" and not slot.locked:
                 forward = dict(raw)
                 forward.pop("car_id", None)
                 await self._fleet.send_command(target_car, forward)

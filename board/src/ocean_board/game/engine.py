@@ -28,16 +28,17 @@ class TrackedTrash:
     x: float
     y: float
     zone: str | None = None
-    multiplier: int = 1
     last_pusher: str = ""
     last_moved_ts: float = 0.0
-    in_zone_since_ts: float | None = None
+    settled_since: float | None = None
     scored: bool = False
     last_seen_ts: float = 0.0
+    anchor_x: float = 0.0
+    anchor_y: float = 0.0
 
 
 class GameEngine:
-    """《蓝色循环》(Blue Cycle) game engine: 100s match, ABC scoring, whirlpool penalty, arm spawns, 5 cars, dog."""
+    """Moonfall v2: four cars, fixed category scores, nine standard props, 100 seconds."""
 
     def __init__(
         self,
@@ -47,185 +48,326 @@ class GameEngine:
         arm_bridge: ArmBridge,
         dog_bridge: DogBridge | None = None,
     ) -> None:
-        self._config = config
-        self._camera = camera
-        self._fleet = fleet
-        self._arm_bridge = arm_bridge
+        self._config, self._camera, self._fleet, self._arm_bridge = (
+            config,
+            camera,
+            fleet,
+            arm_bridge,
+        )
         self._dog_bridge = dog_bridge or DogBridge(config)
         self._tracker = MarkerTracker(config)
-        self._detector = FieldDetector(config)
+        self._detector = FieldDetector(config, self._tracker.pixel_to_world)
         self._ai_bot = AIBotController(config)
-
-        self.match_state: str = "idle"  # idle | preparing | running | paused | finished
-        self.match_elapsed_s: float = 0.0
-        self.match_remaining_s: float = config.game.duration_s
-        self._last_tick_ts: float = time.monotonic()
-
-        self.scores: dict[str, int] = {"A": 0, "B": 0, "C": 0, "total": 0}
-        self.recycled_counts: dict[str, int] = {"plastic": 0, "net": 0, "bonus": 0}
-
+        self.match_state = "idle"
+        self.match_elapsed_s = 0.0
+        self.match_remaining_s = config.game.duration_s
+        self._last_tick_ts = time.monotonic()
+        self.scores = {"A": 0, "B": 0, "C": 0, "total": 0}
+        self.recycled_counts = dict.fromkeys(config.trash_types, 0)
         self._latest_trash: list[TrashItem] = []
         self._tracked_trash: dict[str, TrackedTrash] = {}
         self._next_trash_uid = 1
-        self._spawn_40s_done = False
-        self._spawn_70s_done = False
+        self._last_trash_ts = 0.0
+        self._spawn_40s_done = self._spawn_70s_done = False
         self._rng = random.Random()
-        self._bg_tasks: set[asyncio.Task[None]] = set()
+        self._bg_tasks: set[asyncio.Task] = set()
+        self._epoch = 0
+        self.arm_busy = False
+        self._starting = False
+        self.last_error = ""
+        self._ai_pending: dict[str, tuple] = {}
+        self._ai_requested: dict[str, float] = {}
 
     def _spawn_bg(self, coro: Any) -> None:
         task = asyncio.create_task(coro)
         self._bg_tasks.add(task)
-        task.add_done_callback(self._bg_tasks.discard)
+
+        def done(t):
+            self._bg_tasks.discard(t)
+            if not t.cancelled() and t.exception():
+                logger.error("Background game operation failed: %s", t.exception())
+
+        task.add_done_callback(done)
 
     def configure_mode(self, mode: str) -> None:
-        presets: dict[str, dict[str, CarRole]] = {
-            "2p2ai": {"A1": "player", "A2": "player", "A3": "ai_safe", "A4": "ai_risky", "A5": "ai_current"},
-            "3p1ai": {"A1": "player", "A2": "player", "A3": "player", "A4": "ai_risky", "A5": "ai_current"},
-            "4p0ai": {"A1": "player", "A2": "player", "A3": "player", "A4": "player", "A5": "ai_current"},
+        presets: dict[str, list[CarRole]] = {
+            "2p2ai": ["player", "player", "ai_safe", "ai_risky"],
+            "3p1ai": ["player", "player", "player", "ai_risky"],
+            "4p0ai": ["player"] * 4,
         }
-        mapping = presets.get(mode)
-        if not mapping:
-            return
-        for cid, role in mapping.items():
+        if mode not in presets:
+            raise ValueError("Unknown four-car match mode")
+        for cid, role in zip(self._config.cars, presets[mode]):
             self._fleet.set_role(cid, role)
 
-    async def start_match(self, mode: str | None = None) -> None:
-        if mode:
-            self.configure_mode(mode)
-        self._fleet.reset_match_stats()
-        self.scores = {"A": 0, "B": 0, "C": 0, "total": 0}
-        self.recycled_counts = {"plastic": 0, "net": 0, "bonus": 0}
-        self._tracked_trash.clear()
-        self._spawn_40s_done = False
-        self._spawn_70s_done = False
-        self.match_elapsed_s = 0.0
-        self.match_remaining_s = self._config.game.duration_s
-        self.match_state = "preparing"
-
-        # Lock cars during initial PiPER-X spawn, then start countdown
+    async def _lock_all(self) -> None:
         for cid in self._fleet.all_slots():
             await self._fleet.set_locked(cid, True)
-            await self._fleet.send_game_event(cid, "arm_busy", message="Spawning Trash...")
 
-        await self._spawn_batch(plastic=4, net=2)
-
+    async def _unlock_active(self) -> None:
         for cid, slot in self._fleet.all_slots().items():
-            await self._fleet.set_locked(cid, False)
-            await self._fleet.send_command(cid, {"type": "light", "mode": 2})
-            await self._fleet.send_game_event(
-                cid,
-                "ai_cruising" if slot.role != "player" else "playing",
-                message="GO! Blue Cycle!",
-            )
+            await self._fleet.set_locked(cid, slot.penalty_state == "PENALTY")
 
-        self.match_state = "running"
-        self._last_tick_ts = time.monotonic()
-        await self._dog_bridge.react("welcome")
-
-    async def pause_match(self) -> None:
-        if self.match_state == "running":
-            self.match_state = "paused"
-            await self._fleet.send_estop_all()
-            for cid in self._fleet.all_slots():
-                await self._fleet.set_locked(cid, True)
-                await self._fleet.send_game_event(cid, "paused", message="Match Paused")
-
-    async def resume_match(self) -> None:
-        if self.match_state == "paused":
-            for cid, slot in self._fleet.all_slots().items():
-                if slot.penalty_state != "PENALTY":
-                    await self._fleet.set_locked(cid, False)
-                    await self._fleet.send_game_event(cid, "playing", message="Resumed!")
+    async def start_match(self, mode: str | None = None) -> None:
+        if (
+            self._starting
+            or self.arm_busy
+            or self.match_state not in ("idle", "finished")
+        ):
+            raise ValueError("Reset or finish the current match before starting")
+        self._starting = True
+        try:
+            if mode:
+                self.configure_mode(mode)
+            await self.reset_match()
+            self.match_state = "preparing"
+            epoch = self._epoch
+            success = await self._spawn_batch(self._config.game.initial_per_type)
+            if not success or epoch != self._epoch:
+                return
             self.match_state = "running"
             self._last_tick_ts = time.monotonic()
+            await self._unlock_active()
+            for cid in self._fleet.all_slots():
+                await self._fleet.send_game_event(
+                    cid, "playing", message="GO! Blue Cycle!"
+                )
+            await self._dog_bridge.react("welcome")
+        finally:
+            self._starting = False
+
+    async def pause_match(self) -> None:
+        if self.match_state in ("running", "preparing"):
+            self._epoch += 1
+            self.match_state = "paused"
+            await self._lock_all()
+
+    async def resume_match(self) -> None:
+        if self.match_state == "paused" and not self.arm_busy and not self.last_error:
+            self.match_state = "running"
+            self._last_tick_ts = time.monotonic()
+            # Pauses never count as the continuous 1.5-second scoring window.
+            for tr in self._tracked_trash.values():
+                tr.settled_since = None
+            await self._unlock_active()
 
     async def reset_match(self) -> None:
+        if self.arm_busy:
+            raise ValueError("Wait for the arm to return to standby before resetting")
+        self._epoch += 1
         self.match_state = "idle"
         self.match_elapsed_s = 0.0
         self.match_remaining_s = self._config.game.duration_s
         self.scores = {"A": 0, "B": 0, "C": 0, "total": 0}
-        self.recycled_counts = {"plastic": 0, "net": 0, "bonus": 0}
+        self.recycled_counts = dict.fromkeys(self._config.trash_types, 0)
         self._tracked_trash.clear()
+        self._latest_trash.clear()
+        self._spawn_40s_done = self._spawn_70s_done = False
+        self.last_error = ""
         self._fleet.reset_match_stats()
-        await self._fleet.send_estop_all()
+        await self._lock_all()
         for cid in self._fleet.all_slots():
+            await self._fleet.send_command(cid, {"type": "speed", "coeff": 1.0})
             await self._fleet.send_command(cid, {"type": "light", "mode": 2})
-            await self._fleet.send_game_event(cid, "idle", message="Standby")
+
+    async def finish_match(self) -> None:
+        self._epoch += 1
+        self.match_state = "finished"
+        await self._lock_all()
+        winners = ", ".join(r["car_id"] for r in self._leaderboard() if r["rank"] == 1)
+        for cid in self._fleet.all_slots():
+            await self._fleet.send_game_event(
+                cid, "victory", message=f"Winner: {winners}"
+            )
+        self._spawn_bg(
+            self._dog_bridge.react(
+                "victory", text=f"比赛结束，恭喜{winners}获得第一名！"
+            )
+        )
 
     async def handle_match_command(self, raw: dict[str, Any]) -> dict[str, Any]:
-        """Dispatch match lifecycle and car role control messages from App or Referee UI."""
         cmd = str(raw.get("type", ""))
-        if cmd == "match_start":
-            mode = str(raw.get("mode", "")).strip() or None
-            await self.start_match(mode=mode)
-        elif cmd == "match_pause":
-            await self.pause_match()
-        elif cmd == "match_resume":
-            await self.resume_match()
-        elif cmd == "match_reset":
-            await self.reset_match()
-        elif cmd == "set_car_role":
-            car_id = str(raw.get("car_id", "")).strip().upper()
-            role = str(raw.get("role", "")).strip()
-            if car_id and role in ("player", "ai_safe", "ai_risky", "ai_current"):
-                self._fleet.set_role(car_id, role)  # type: ignore[arg-type]
-        return {"type": "match_ack", "ok": True, "cmd": cmd, "match_state": self.match_state}
+        try:
+            if cmd == "match_start":
+                await self.start_match(str(raw.get("mode", "2p2ai")))
+            elif cmd in ("match_pause", "estop_all"):
+                await self.pause_match()
+                await self._lock_all()
+                if cmd == "estop_all":
+                    await self._arm_bridge.estop_all()
+            elif cmd == "match_resume":
+                await self.resume_match()
+            elif cmd == "match_reset":
+                await self.reset_match()
+            elif cmd == "match_finish":
+                await self.finish_match()
+            elif cmd == "arm_spawn":
+                if self.match_state != "paused" or self.arm_busy:
+                    raise ValueError("Pause before manual arm placement")
+                await self._spawn_batch(1)
+            elif cmd == "set_game_params":
+                if self.match_state not in ("idle", "finished"):
+                    raise ValueError("Parameters can only change outside a match")
+                seconds = float(raw["duration_s"])
+                if not 10 <= seconds <= 600:
+                    raise ValueError("duration_s must be between 10 and 600")
+                self._config.game.duration_s = self.match_remaining_s = seconds
+            elif cmd == "set_car_role":
+                role, car_id = raw.get("role"), str(raw.get("car_id", "")).upper()
+                if self.match_state not in ("idle", "finished") or role not in (
+                    "player",
+                    "ai_safe",
+                    "ai_risky",
+                ):
+                    raise ValueError("Change player/AI roles outside a match")
+                if not self._fleet.set_role(car_id, role):
+                    raise ValueError("Unknown car")
+            else:
+                raise ValueError("Unknown match command")
+            return {
+                "type": "match_ack",
+                "ok": not bool(self.last_error),
+                "cmd": cmd,
+                "match_state": self.match_state,
+                "message": self.last_error,
+            }
+        except (ValueError, KeyError) as exc:
+            return {
+                "type": "match_ack",
+                "ok": False,
+                "cmd": cmd,
+                "message": str(exc),
+                "match_state": self.match_state,
+            }
 
-    async def _spawn_batch(self, plastic: int, net: int) -> None:
-        occupied = [
-            (s.pose.x, s.pose.y) for s in self._fleet.all_slots().values() if s.pose.visible
-        ]
-        items_to_spawn = ["plastic"] * plastic + ["net"] * net
-        self._rng.shuffle(items_to_spawn)
-        arm_snap = self._arm_bridge.snapshot().get("piper_x", {})
-        if not arm_snap.get("online"):
-            return
-        for trash_type in items_to_spawn:
-            dx, dy = self._detector.sample_safe_drop_point(occupied, self._rng)
-            await self._arm_bridge.dispatch_task(
-                arm_id="piper_x",
-                action="spawn_trash",
-                params={"trash_type": trash_type, "target_pose": {"x": dx, "y": dy, "z": 0.05}},
-                timeout_s=10.0,
+    async def _spawn_batch(self, per_type: int) -> bool:
+        if self.arm_busy:
+            return False
+        epoch, previous = self._epoch, self.match_state
+        self.arm_busy = True
+        if previous == "running":
+            self.match_state = "preparing"
+        await self._lock_all()
+        try:
+            if self._config.game.manual_trash_setup:
+                return True
+            if not self._arm_bridge.snapshot().get("piper_x", {}).get("online"):
+                raise ValueError(
+                    "PiPER-X offline; use manual_trash_setup only after placing props manually"
+                )
+            if self._config.arms.swept_rect is None:
+                raise ValueError(
+                    "Calibrate the arm swept_rect and safe_drop_points first"
+                )
+            x0, y0, x1, y1 = self._config.arms.swept_rect
+            occupied = [
+                (s.pose.x, s.pose.y)
+                for s in self._fleet.all_slots().values()
+                if s.pose.visible
+            ]
+            if any(
+                s.online and not s.pose.visible
+                for s in self._fleet.all_slots().values()
+            ):
+                raise ValueError(
+                    "A connected car is not visible; arm placement deferred"
+                )
+            margin = self._config.penalty.car_size_m / math.sqrt(2)
+            if any(
+                x0 - margin <= x <= x1 + margin and y0 - margin <= y <= y1 + margin
+                for x, y in occupied
+            ):
+                raise ValueError("Vehicle in arm swept area; placement deferred")
+            occupied += [(t.x, t.y) for t in self._latest_trash]
+            items = list(self._config.trash_types) * per_type
+            self._rng.shuffle(items)
+            for trash_type in items:
+                if epoch != self._epoch:
+                    break
+                x, y = self._detector.sample_safe_drop_point(occupied, self._rng)
+                result = await self._arm_bridge.dispatch_task(
+                    "piper_x",
+                    "spawn_trash",
+                    {
+                        "trash_type": trash_type,
+                        "target_pose": {"x": x, "y": y, "z": 0.05},
+                    },
+                    timeout_s=10,
+                )
+                if result.status != "succeeded":
+                    raise ValueError(f"Arm placement failed: {result.status}")
+                occupied.append((x, y))
+            if epoch != self._epoch:
+                self.last_error = "Placement interrupted; confirm arm standby and reset before restarting"
+                return False
+            result = await self._arm_bridge.dispatch_task(
+                "piper_x", "home", {}, timeout_s=10
             )
+            if result.status != "succeeded":
+                raise ValueError("Arm did not confirm safe standby")
+            return epoch == self._epoch
+        except asyncio.CancelledError:
+            self.match_state = "paused"
+            self.last_error = (
+                "Arm placement interrupted; verify hardware before restarting"
+            )
+            raise
+        except ValueError as exc:
+            self.last_error = str(exc)
+            if self.match_state != "finished":
+                self.match_state = "paused"
+            logger.warning("Arm placement stopped: %s", exc)
+            return False
+        finally:
+            self.arm_busy = False
+            if previous == "running" and epoch == self._epoch and not self.last_error:
+                self.match_state = "running"
+                self._last_tick_ts = time.monotonic()
+                for tr in self._tracked_trash.values():
+                    tr.settled_since = None
+                await self._unlock_active()
 
     def _leaderboard(self) -> list[dict[str, Any]]:
-        rows = []
-        for cid, slot in self._fleet.all_slots().items():
-            if slot.role == "ai_current":
-                continue
-            rows.append(
-                {
-                    "car_id": cid,
-                    "role": slot.role,
-                    "score": slot.score,
-                    "plastic": slot.plastic_count,
-                    "net": slot.net_count,
-                    "bonus": slot.bonus_count,
-                    "total_items": slot.plastic_count + slot.net_count + slot.bonus_count,
-                    "penalty_state": slot.penalty_state,
-                    "online": slot.online,
-                }
-            )
+        rows = [
+            {
+                "car_id": cid,
+                "role": s.role,
+                "score": s.score,
+                "foam": s.foam_count,
+                "bottle_cap": s.bottle_cap_count,
+                "fishing_net": s.fishing_net_count,
+                "total_items": s.foam_count + s.bottle_cap_count + s.fishing_net_count,
+                "penalty_state": s.penalty_state,
+                "online": s.online,
+            }
+            for cid, s in self._fleet.all_slots().items()
+        ]
         rows.sort(key=lambda r: (r["score"], r["total_items"]), reverse=True)
-        for idx, row in enumerate(rows, start=1):
-            row["rank"] = idx
+        prev, rank = None, 0
+        for idx, row in enumerate(rows, 1):
+            key = row["score"], row["total_items"]
+            if key != prev:
+                rank = idx
+            row["rank"], prev = rank, key
         return rows
 
     def build_arena_state(self, bound_car: str | None = None) -> dict[str, Any]:
         return {
             "type": "arena_state",
+            "protocol_version": 2,
             "ts": round(time.time(), 3),
             "match_state": self.match_state,
             "elapsed_s": round(self.match_elapsed_s, 1),
             "remaining_s": round(self.match_remaining_s, 1),
-            "scores": self.scores,
-            "recycled_counts": self.recycled_counts,
+            "scores": dict(self.scores),
+            "recycled_counts": dict(self.recycled_counts),
             "leaderboard": self._leaderboard(),
             "bound_car": bound_car,
             "cars": self._fleet.snapshot(),
             "arms": self._arm_bridge.snapshot(),
             "dog": self._dog_bridge.snapshot(),
+            "arm_busy": self.arm_busy,
+            "last_error": self.last_error,
             "trash_count": len(self._latest_trash),
             "trash_items": [
                 {
@@ -234,245 +376,284 @@ class GameEngine:
                     "x": t.x,
                     "y": t.y,
                     "zone": t.zone,
-                    "multiplier": t.multiplier,
+                    "potential_points": self._detector.zone_score(t.trash_type, t.zone),
                     "last_pusher": t.last_pusher,
                     "scored": t.scored,
                 }
                 for t in self._tracked_trash.values()
+                if t.last_seen_ts == getattr(self, "_last_trash_ts", None)
             ],
         }
 
     async def _update_penalties(self, now: float) -> None:
-        p_cfg = self._config.penalty
+        p = self._config.penalty
         for cid, slot in self._fleet.all_slots().items():
+            # Penalty countdown continues even when a tag is briefly occluded; exit never assumes safety.
+            if slot.penalty_state == "PENALTY" and now >= slot.penalty_until_ts:
+                slot.safe_exit_ts = None
+                await self._fleet.apply_penalty_state(cid, "RECOVERY")
             if not slot.pose.visible:
+                slot.safe_exit_ts = slot.danger_enter_ts = None
                 continue
-            overlap = self._detector.danger_overlap_ratio(slot.pose.x, slot.pose.y, p_cfg.car_size_m)
-
+            ratio = self._detector.danger_overlap_ratio(
+                slot.pose.x, slot.pose.y, yaw_deg=slot.pose.yaw_deg
+            )
             if slot.penalty_state == "NORMAL":
-                if overlap >= p_cfg.area_threshold:
+                if ratio + 1e-6 >= p.area_threshold:
                     if slot.danger_enter_ts is None:
                         slot.danger_enter_ts = now
-                    elif (now - slot.danger_enter_ts) >= p_cfg.debounce_s:
-                        slot.penalty_until_ts = now + p_cfg.penalty_duration_s
-                        slot.danger_enter_ts = None
-                        await self._fleet.apply_penalty_state(cid, "PENALTY")
-                        self._spawn_bg(
-                            self._dog_bridge.react(
-                                "taunt",
-                                text=f"{cid}掉进漩涡啦！你行不行呀，不行让我来玩！",
-                            )
+                    elif now - slot.danger_enter_ts >= p.debounce_s:
+                        slot.penalty_until_ts, slot.danger_enter_ts = (
+                            now + p.penalty_duration_s,
+                            None,
                         )
+                        await self._fleet.apply_penalty_state(cid, "PENALTY")
                 else:
                     slot.danger_enter_ts = None
-
-            elif slot.penalty_state == "PENALTY":
-                if now >= slot.penalty_until_ts:
-                    slot.safe_exit_ts = None
-                    await self._fleet.apply_penalty_state(cid, "RECOVERY")
-
             elif slot.penalty_state == "RECOVERY":
-                if overlap == 0.0:
+                if ratio <= 1e-8:
                     if slot.safe_exit_ts is None:
                         slot.safe_exit_ts = now
-                    elif (now - slot.safe_exit_ts) >= p_cfg.exit_confirm_s:
+                    elif now - slot.safe_exit_ts >= p.exit_confirm_s:
                         slot.safe_exit_ts = None
                         await self._fleet.apply_penalty_state(cid, "NORMAL")
                 else:
                     slot.safe_exit_ts = None
 
-    async def _update_trash_and_scoring(self, now: float) -> None:
-        # Match detected items against existing tracked items
-        unmatched_ids = set(self._tracked_trash.keys())
-        for det in self._latest_trash:
-            best_uid = None
-            best_dist = 0.13
-            for uid in unmatched_ids:
-                tr = self._tracked_trash[uid]
-                if tr.trash_type != det.trash_type:
-                    continue
-                d = math.hypot(tr.x - det.x, tr.y - det.y)
-                if d < best_dist:
-                    best_dist = d
-                    best_uid = uid
+    def _contact(self, pose, trash) -> bool:
+        angle = math.radians(pose.yaw_deg)
+        dx, dy = trash.x - pose.x, trash.y - pose.y
+        u, v = (
+            dx * math.cos(angle) + dy * math.sin(angle),
+            -dx * math.sin(angle) + dy * math.cos(angle),
+        )
+        half = self._config.penalty.car_size_m / 2
+        return math.hypot(max(0, abs(u) - half), max(0, abs(v) - half)) <= 0.025
 
-            if best_uid is not None:
-                unmatched_ids.remove(best_uid)
-                tr = self._tracked_trash[best_uid]
-                if math.hypot(det.x - tr.x, det.y - tr.y) > 0.012:
-                    tr.last_moved_ts = now
-                tr.x, tr.y = det.x, det.y
-                tr.zone, tr.multiplier = det.zone, det.multiplier
-                tr.last_seen_ts = now
+    async def _update_trash_and_scoring(self, now: float) -> None:
+        self._last_trash_ts = now
+        unmatched = set(self._tracked_trash)
+        moved = set()
+        for det in self._latest_trash:
+            candidates = [
+                (math.hypot(t.x - det.x, t.y - det.y), uid)
+                for uid in unmatched
+                if (t := self._tracked_trash[uid]).trash_type == det.trash_type
+            ]
+            distance, uid = min(candidates, default=(math.inf, ""))
+            if distance < 0.13:
+                unmatched.remove(uid)
+                tr = self._tracked_trash[uid]
+                if now - tr.last_seen_ts > 0.3:
+                    tr.settled_since = None
+                if math.hypot(det.x - tr.anchor_x, det.y - tr.anchor_y) > 0.004:
+                    moved.add(uid)
+                    tr.last_moved_ts, tr.anchor_x, tr.anchor_y = now, det.x, det.y
+                tr.x, tr.y, tr.last_seen_ts = det.x, det.y, now
             else:
                 uid = f"T{self._next_trash_uid}"
                 self._next_trash_uid += 1
-                self._tracked_trash[uid] = TrackedTrash(
-                    uid=uid,
-                    trash_type=det.trash_type,
-                    x=det.x,
-                    y=det.y,
-                    zone=det.zone,
-                    multiplier=det.multiplier,
+                tr = TrackedTrash(
+                    uid,
+                    det.trash_type,
+                    det.x,
+                    det.y,
                     last_moved_ts=now,
                     last_seen_ts=now,
+                    anchor_x=det.x,
+                    anchor_y=det.y,
                 )
-
-        # Prune stale unseen items (keep scored history only briefly or drop after 3s unseen)
-        for uid in list(unmatched_ids):
-            if (now - self._tracked_trash[uid].last_seen_ts) > 2.5:
-                self._tracked_trash.pop(uid, None)
-
-        # Update last_pusher & evaluate 1.5s settled scoring
+                self._tracked_trash[uid] = tr
+            tr.zone = self._detector.locate_zone(tr.x, tr.y)
+        # Keep settled/scored identities throughout the match, including short occlusions.
+        for uid in unmatched:
+            self._tracked_trash[uid].settled_since = None
         slots = self._fleet.all_slots()
-        for tr in self._tracked_trash.values():
-            if tr.scored:
+        for uid, tr in self._tracked_trash.items():
+            if tr.scored or tr.last_seen_ts != now:
                 continue
-
-            pushing_cars = []
-            for cid, slot in slots.items():
-                if not slot.pose.visible or slot.role == "ai_current":
-                    continue
-                if slot.penalty_state != "NORMAL":
-                    continue
-                if math.hypot(slot.pose.x - tr.x, slot.pose.y - tr.y) <= 0.12:
-                    pushing_cars.append(cid)
-
-            if len(pushing_cars) == 1:
-                tr.last_pusher = pushing_cars[0]
-
-            in_scoring_zone = tr.zone is not None
-            detached = len(pushing_cars) == 0
-            settled = (now - tr.last_moved_ts) >= self._config.game.score_settle_s
-
-            if in_scoring_zone and detached and settled and len(pushing_cars) <= 1:
-                tr.scored = True
-                scorer = tr.last_pusher
-                base_pts = (
-                    self._config.trash_types[tr.trash_type].base_points
-                    if tr.trash_type in self._config.trash_types
-                    else 1
+            contacts = [
+                cid
+                for cid, s in slots.items()
+                if s.pose.visible and self._contact(s.pose, tr)
+            ]
+            if contacts or uid in moved:
+                tr.settled_since = None
+            if len(contacts) > 1:
+                tr.last_pusher = ""  # ambiguous until a later unambiguous moving push
+            elif uid in moved and len(contacts) == 1:
+                cid = contacts[0]
+                tr.last_pusher = cid if slots[cid].penalty_state == "NORMAL" else ""
+            elif uid in moved and not contacts:
+                # External motion cannot acquire a new owner; previous valid pushing identity remains.
+                pass
+            pts = self._detector.zone_score(tr.trash_type, tr.zone)
+            owner = slots.get(tr.last_pusher)
+            if (
+                not pts
+                or contacts
+                or uid in moved
+                or owner is None
+                or owner.penalty_state != "NORMAL"
+                or not owner.pose.visible
+                or any(s.online and not s.pose.visible for s in slots.values())
+            ):
+                tr.settled_since = None
+                continue
+            if tr.settled_since is None:
+                tr.settled_since = now
+            if now - tr.settled_since + 1e-8 < self._config.game.score_settle_s:
+                continue
+            tr.scored = True
+            owner.score += pts
+            attr = f"{tr.trash_type}_count"
+            setattr(owner, attr, getattr(owner, attr) + 1)
+            tier = self._config.arena.zones[tr.zone].label
+            self.scores[tier] += pts
+            self.scores["total"] += pts
+            self.recycled_counts[tr.trash_type] += 1
+            self._spawn_bg(
+                self._fleet.send_game_event(
+                    tr.last_pusher, "scored", message=f"+{pts} ({tier})"
                 )
-                pts = base_pts * tr.multiplier
-                tier = tr.zone[0] if tr.zone else "A"
-                if tier in ("A", "B", "C"):
-                    self.scores[tier] = self.scores.get(tier, 0) + pts
-                self.scores["total"] = sum(self.scores[z] for z in ("A", "B", "C"))
-                self.recycled_counts[tr.trash_type] = self.recycled_counts.get(tr.trash_type, 0) + 1
-
-                if scorer and scorer in slots:
-                    sc_slot = slots[scorer]
-                    sc_slot.score += pts
-                    if tr.trash_type == "plastic":
-                        sc_slot.plastic_count += 1
-                    elif tr.trash_type == "net":
-                        sc_slot.net_count += 1
-                    else:
-                        sc_slot.bonus_count += 1
-                    self._spawn_bg(
-                        self._fleet.send_game_event(scorer, "scored", message=f"+{pts} ({tier}x{tr.multiplier})")
-                    )
-
-                event_name = "scored" if tr.multiplier >= 2 or tr.trash_type == "bonus" else "cheer"
-                self._spawn_bg(
-                    self._dog_bridge.react(
-                        event_name,
-                        text=f"太棒了！{scorer or '小车'}把垃圾推进{tier}区，加{pts}分！",
-                    )
-                )
-
-    async def apply_penalty(self, zone: str, points: int = 5, taunt: bool = True) -> None:
-        self.scores[zone] = max(0, self.scores.get(zone, 0) - points)
-        self.scores["total"] = sum(self.scores[z] for z in ("A", "B", "C"))
-        await self._dog_bridge.react("taunt" if taunt else "sad")
-
-    async def trigger_arm_sort(self, arm_id: str, trash_type: str, target_zone: str) -> None:
-        res = await self._arm_bridge.dispatch_task(
-            arm_id=arm_id,
-            action="sort_trash",
-            params={"trash_type": trash_type, "target_zone": target_zone},
-            timeout_s=15.0,
-        )
-        if res.status == "succeeded":
-            tier = target_zone[0] if target_zone else "A"
-            mult = self._config.arena.zones[target_zone].multiplier if target_zone in self._config.arena.zones else 1
-            base_pts = (
-                self._config.trash_types[trash_type].base_points
-                if trash_type in self._config.trash_types
-                else 1
             )
-            pts = base_pts * mult
-            if tier in ("A", "B", "C"):
-                self.scores[tier] = self.scores.get(tier, 0) + pts
-                self.scores["total"] = sum(self.scores[z] for z in ("A", "B", "C"))
-            await self._dog_bridge.react("scored", text=f"太棒了！{tier}区加{pts}分！")
-        elif res.status == "failed":
-            await self._dog_bridge.react("sad")
+
+    async def trigger_arm_sort(
+        self, arm_id: str, trash_type: str, target_zone: str
+    ) -> None:
+        # Diagnostic arm completion is not a player push and never awards score.
+        if not self._detector.zone_score(trash_type, target_zone):
+            raise ValueError("Trash category does not match zone")
+        await self._arm_bridge.dispatch_task(
+            arm_id,
+            "sort_trash",
+            {"trash_type": trash_type, "target_zone": target_zone},
+            timeout_s=15,
+        )
+
+    async def _drive_ai(self, now: float) -> None:
+        # Planning runs off the event loop so camera/scoring/estop stay responsive.
+        # At most one outstanding decision per car; discard results from an old
+        # match, penalty state, or materially changed vehicle pose.
+        for cid, slot in self._fleet.all_slots().items():
+            pending = self._ai_pending.get(cid)
+            if pending and pending[0].done():
+                task, epoch, origin, penalty, started = self._ai_pending.pop(cid)
+                try:
+                    ax, ay = task.result()
+                except Exception as exc:
+                    logger.warning("AI decision failed for %s: %s", cid, exc)
+                    ax, ay = 0.0, 0.0
+                yaw_change = abs((slot.pose.yaw_deg - origin.yaw_deg + 180) % 360 - 180)
+                fresh = (
+                    epoch == self._epoch
+                    and penalty == slot.penalty_state
+                    and slot.pose.visible
+                    and now - started <= 1.0
+                    and math.hypot(slot.pose.x - origin.x, slot.pose.y - origin.y)
+                    <= 0.08
+                    and yaw_change <= 35
+                )
+                if self.match_state == "running":
+                    await self._fleet.send_move(
+                        cid, ax if fresh else 0.0, ay if fresh else 0.0, source="ai_bot"
+                    )
+            if (
+                not slot.online
+                or slot.role == "player"
+                or self.match_state != "running"
+            ):
+                continue
+            if cid in self._ai_pending or now - self._ai_requested.get(cid, 0) < 0.25:
+                continue
+            occupied = [
+                (s.pose.x, s.pose.y)
+                for other, s in self._fleet.all_slots().items()
+                if other != cid and s.pose.visible
+            ]
+            trash = [
+                TrashItem(t.trash_type, t.x, t.y, 0, t.zone)
+                for t in self._tracked_trash.values()
+                if not t.scored and t.last_seen_ts == self._last_trash_ts
+            ]
+            origin = slot.pose.model_copy(deep=True)
+            task = asyncio.create_task(
+                asyncio.to_thread(
+                    self._ai_bot.compute_motion,
+                    slot.role,
+                    origin,
+                    slot.penalty_state,
+                    trash,
+                    self.match_remaining_s,
+                    occupied,
+                )
+            )
+            self._ai_pending[cid] = (task, self._epoch, origin, slot.penalty_state, now)
+            self._ai_requested[cid] = now
 
     async def run(self, hub: HubWsServer, stop_event: asyncio.Event) -> None:
-        loop_dt = 1.0 / max(1.0, self._config.game.loop_hz)
-        bcast_dt = 1.0 / max(1.0, self._config.game.state_broadcast_hz)
+        loop_dt, bcast_dt = (
+            1 / self._config.game.loop_hz,
+            1 / self._config.game.state_broadcast_hz,
+        )
         last_bcast = 0.0
-
         while not stop_event.is_set():
-            tick_start = time.monotonic()
-
+            now = time.monotonic()
             pkt = await asyncio.to_thread(self._camera.read)
             if pkt is not None:
-                poses = self._tracker.track(pkt.color_bgr)
-                for car_id, pose in poses.items():
-                    self._fleet.update_pose(car_id, pose)
+                for cid, pose in self._tracker.track(pkt.color_bgr).items():
+                    self._fleet.update_pose(cid, pose)
                 self._latest_trash = self._detector.detect_trash(pkt.color_bgr)
-
+            else:
+                self._latest_trash = []
+                for slot in self._fleet.all_slots().values():
+                    slot.pose.visible = False
             if self.match_state == "running":
-                dt = max(0.0, tick_start - self._last_tick_ts)
-                self._last_tick_ts = tick_start
-                self.match_elapsed_s += dt
-                self.match_remaining_s = max(0.0, self._config.game.duration_s - self.match_elapsed_s)
-
-                # Timed PiPER-X spawns at 40s and 70s
-                if not self._spawn_40s_done and self.match_elapsed_s >= self._config.game.spawn_40s_at_elapsed:
-                    self._spawn_40s_done = True
-                    self._spawn_bg(self._spawn_batch(plastic=2, net=1))
-                if not self._spawn_70s_done and self.match_elapsed_s >= self._config.game.spawn_70s_at_elapsed:
-                    self._spawn_70s_done = True
-                    unsorted_cnt = sum(1 for t in self._tracked_trash.values() if not t.scored)
-                    if unsorted_cnt <= self._config.game.min_trash_for_70s_refill:
-                        self._spawn_bg(self._spawn_batch(plastic=2, net=1))
-
-                await self._update_penalties(tick_start)
-                await self._update_trash_and_scoring(tick_start)
-
-                # Drive AI players (ai_safe, ai_risky) & A5 Ocean Current (ai_current)
-                for cid, slot in self._fleet.all_slots().items():
-                    if slot.online and slot.role != "player":
-                        ax, ay = self._ai_bot.compute_motion(
-                            slot.role, slot.pose, slot.penalty_state, self._latest_trash
+                self.match_elapsed_s += max(0, now - self._last_tick_ts)
+                self._last_tick_ts = now
+                self.match_remaining_s = max(
+                    0, self._config.game.duration_s - self.match_elapsed_s
+                )
+                if self.match_remaining_s <= 0:
+                    await self.finish_match()
+                else:
+                    await self._update_penalties(now)
+                    await self._update_trash_and_scoring(now)
+                    if (
+                        not self._spawn_40s_done
+                        and self.match_elapsed_s
+                        >= self._config.game.spawn_40s_at_elapsed
+                    ):
+                        self._spawn_40s_done = True
+                        self._spawn_bg(
+                            self._spawn_batch(self._config.game.refill_per_type)
                         )
-                        if (ax, ay) != (0.0, 0.0) or slot.last_motion != (0.0, 0.0):
-                            await self._fleet.send_move(cid, ax, ay, source="ai_bot")
-
-                if self.match_remaining_s <= 0.0:
-                    self.match_state = "finished"
-                    await self._fleet.send_estop_all()
-                    board = self._leaderboard()
-                    winner = board[0]["car_id"] if board else "A1"
-                    for cid in self._fleet.all_slots():
-                        await self._fleet.set_locked(cid, True)
-                        await self._fleet.send_game_event(cid, "victory", message=f"Winner: {winner}!")
-                    self._spawn_bg(
-                        self._dog_bridge.react("victory", text=f"比赛结束！恭喜{winner}号获得冠军，你们太棒啦！")
-                    )
-
+                        await asyncio.sleep(0)
+                    if (
+                        self._config.game.extra_refill_enabled
+                        and not self._spawn_70s_done
+                        and self.match_elapsed_s
+                        >= self._config.game.spawn_70s_at_elapsed
+                    ):
+                        self._spawn_70s_done = True
+                        if (
+                            sum(not t.scored for t in self._tracked_trash.values())
+                            <= self._config.game.min_trash_for_70s_refill
+                        ):
+                            self._spawn_bg(
+                                self._spawn_batch(self._config.game.refill_per_type)
+                            )
+                            await asyncio.sleep(0)
+                    if self.match_state == "running":
+                        await self._drive_ai(now)
             await self._fleet.watchdog_tick()
-
-            if (tick_start - last_bcast) >= bcast_dt:
+            if now - last_bcast >= bcast_dt:
                 await hub.broadcast_app_state()
-                last_bcast = tick_start
-
-            elapsed = time.monotonic() - tick_start
-            sleep_for = max(0.005, loop_dt - elapsed)
+                last_bcast = now
             try:
-                await asyncio.wait_for(stop_event.wait(), timeout=sleep_for)
+                await asyncio.wait_for(
+                    stop_event.wait(),
+                    timeout=max(0.005, loop_dt - (time.monotonic() - now)),
+                )
             except asyncio.TimeoutError:
                 pass

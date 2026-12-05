@@ -24,15 +24,17 @@ async def test_fleet_auto_assign_and_role_guard() -> None:
     assert cid1 == "A1"
     assert any("set_car_id" in msg for msg in ws1.sent)
 
+    await fleet.set_locked("A1", False)
     # Player can move A1
     assert await fleet.send_move("A1", 0.5, 0.8, source="player") is True
 
-    # Player cannot hijack A5 (AI bot)
+    # Player cannot hijack A3 (AI bot)
     ws5 = DummyWs()
-    cid5 = await fleet.on_car_telemetry(ws5, {"type": "telemetry", "mac": "aa:bb:cc:dd:ee:05", "car_id": "A5"})
-    assert cid5 == "A5"
-    assert await fleet.send_move("A5", 0.5, 0.5, source="player") is False
-    assert await fleet.send_move("A5", 0.5, 0.5, source="ai_bot") is True
+    cid5 = await fleet.on_car_telemetry(ws5, {"type": "telemetry", "mac": "aa:bb:cc:dd:ee:05", "car_id": "A3"})
+    assert cid5 == "A3"
+    assert await fleet.send_move("A3", 0.5, 0.5, source="player") is False
+    await fleet.set_locked("A3", False)
+    assert await fleet.send_move("A3", 0.5, 0.5, source="ai_bot") is True
 
 
 def test_mock_camera_marker_tracking() -> None:
@@ -42,7 +44,7 @@ def test_mock_camera_marker_tracking() -> None:
     pkt = cam.read()
     tracker = MarkerTracker(cfg)
     poses = tracker.track(pkt.color_bgr)
-    assert all(poses[cid].visible for cid in ("A1", "A2", "A3", "A4", "A5"))
+    assert all(poses[cid].visible for cid in ("A1", "A2", "A3", "A4"))
 
 
 async def test_arm_bridge_register_and_dispatch() -> None:

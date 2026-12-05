@@ -1,12 +1,12 @@
 [project]
 name = "ocean-board"
 version = "0.1.0"
-description = "RDK S100 master controller for Ocean Clean Swarm (Gemini 335 + 5x SparkBot + Dual Arms)"
+description = "RDK S100 master controller for Ocean Clean Swarm (Gemini 335 + 4x SparkBot + Dual Arms)"
 readme = "README.md"
 requires-python = ">=3.10,<3.13"
 dependencies = [
     "numpy>=1.26.0,<2.3.0",
-    "opencv-contrib-python>=4.9.0",
+    "opencv-contrib-python>=4.9.0,<4.12",
     "pydantic>=2.7.0",
     "pyyaml>=6.0.1",
     "websockets>=13.0",

@@ -142,13 +142,14 @@ class TankProtocolTest {
             {
               "type": "arena_state",
               "ts": 123.4,
+              "protocol_version": 2,
               "match_state": "running",
               "remaining_s": 82.5,
               "scores": {"A": 2, "B": 4, "C": 6, "total": 12},
-              "leaderboard": [{"car_id": "A1", "role": "player", "score": 6, "rank": 1}],
+              "leaderboard": [{"car_id": "A1", "role": "player", "score": 12, "foam": 1, "bottle_cap": 1, "fishing_net": 1, "rank": 1}],
               "bound_car": "A1",
               "cars": {
-                "A1": {"role": "player", "online": true, "score": 6, "penalty_state": "PENALTY", "speed_cap": 0.0}
+                "A1": {"role": "player", "online": true, "score": 6, "penalty_state": "PENALTY", "speed_cap": 0.0, "foam_count": 1, "bottle_cap_count": 1, "fishing_net_count": 1, "penalty_remaining_s": 2.2}
               }
             }
         """.trimIndent()
@@ -158,5 +159,13 @@ class TankProtocolTest {
         assertEquals(12, msg.scores.total)
         assertEquals("PENALTY", msg.cars["A1"]?.penaltyState)
         assertEquals(1, msg.leaderboard.first().rank)
+        assertEquals(2, msg.protocolVersion)
+        assertEquals(1, msg.cars["A1"]?.foamCount)
+        assertEquals(1, msg.cars["A1"]?.bottleCapCount)
+        assertEquals(1, msg.cars["A1"]?.fishingNetCount)
+        assertEquals(2.2f, msg.cars["A1"]?.penaltyRemainingS)
+        assertEquals(1, msg.leaderboard.first().foam)
+        assertEquals(1, msg.leaderboard.first().bottleCap)
+        assertEquals(1, msg.leaderboard.first().fishingNet)
     }
 }

@@ -1,115 +1,455 @@
-from __future__ import annotations
-
+import asyncio
 import json
-
+import numpy as np
+import pytest
 from ocean_board.config import load_config
 from ocean_board.game.ai_bot import AIBotController, GridPlanner
 from ocean_board.game.engine import GameEngine
 from ocean_board.hub.arm_bridge import ArmBridge
-from ocean_board.hub.dog_bridge import DogBridge
 from ocean_board.hub.fleet_manager import FleetManager
-from ocean_board.protocol import CarPoseSnapshot
+from ocean_board.hub.ws_server import HubWsServer, AppClientSession
+from ocean_board.protocol import CarPoseSnapshot, ArmResultMsg
 from ocean_board.vision.camera import MockArenaBackend
 from ocean_board.vision.field_detector import FieldDetector, TrashItem
+from ocean_board.vision.marker_tracker import MarkerTracker
 
 
-class _RecordingWs:
-    def __init__(self) -> None:
-        self.msgs: list[dict] = []
+class RecordingWs:
+    def __init__(self):
+        self.msgs = []
 
-    async def send(self, payload: str) -> None:
+    async def send(self, payload):
         self.msgs.append(json.loads(payload))
 
 
-def test_nested_zone_highest_multiplier() -> None:
-    cfg = load_config()
-    det = FieldDetector(cfg)
-    # Inside nested A_bot -> B_bot -> C_bot (1.55..1.69, 0.15..0.29)
-    assert det.locate_zone(1.62, 0.22) == ("C_bot", 3)
-    # Inside B_bot ring only (1.51..1.73, 0.11..0.33 outside C_bot)
-    assert det.locate_zone(1.52, 0.22) == ("B_bot", 2)
-    # Inside A_bot outer ring only (1.46..1.78, 0.06..0.38 outside B_bot)
-    assert det.locate_zone(1.48, 0.22) == ("A_bot", 1)
-    # Inside A_top (1.46..1.78, 0.58..0.84)
-    assert det.locate_zone(1.60, 0.70) == ("A_top", 1)
-    # Outside any zone
-    assert det.locate_zone(0.50, 0.45) == (None, 1)
+@pytest.fixture
+def cfg():
+    return load_config()
 
 
-def test_grid_planner_avoids_islands_and_whirlpool() -> None:
-    cfg = load_config()
-    planner = GridPlanner(cfg)
-    # Straight path from (0.25, 0.45) to (0.55, 0.45) crosses Island island_left (0.34..0.445, 0.3975..0.5025)
-    path = planner.plan_path((0.25, 0.45), (0.55, 0.45))
-    assert len(path) >= 2
-    for wx, wy in path:
-        assert not (0.34 <= wx <= 0.445 and 0.3975 <= wy <= 0.5025)
+@pytest.fixture
+def engine(cfg):
+    return GameEngine(
+        cfg, MockArenaBackend(cfg.camera), FleetManager(cfg), ArmBridge(cfg)
+    )
 
 
-def test_a5_ocean_current_disruptor_pushes_bonus() -> None:
-    cfg = load_config()
+def test_print_map_conversion(cfg):
+    assert list(cfg.cars) == ["A1", "A2", "A3", "A4"]
+    assert [c.spawn for c in cfg.cars.values()] == [
+        (0.1, 0.69),
+        (0.1, 0.53),
+        (0.1, 0.37),
+        (0.1, 0.21),
+    ]
+    assert cfg.penalty.car_size_m == 0.08
+    assert cfg.arena.harbor_rect == (0.03, 0.17, 0.17, 0.73)
+    assert cfg.arena.arm_zone_rect == (0.825, 0.395, 0.995, 0.565)
+    assert [i.rect for i in cfg.arena.islands] == [
+        (0.3225, 0.1825, 0.4375, 0.2975),
+        (1.075, 0.695, 1.145, 0.765),
+        (0.725, 0.165, 0.795, 0.235),
+        (1.145, 0.245, 1.295, 0.395),
+    ]
+    assert [round((i.rect[2] - i.rect[0]) * 100, 4) for i in cfg.arena.islands] == [
+        11.5,
+        7,
+        7,
+        15,
+    ]
+    assert cfg.arena.whirlpool.model_dump() == dict(cx=0.5, cy=0.49, rx=0.16, ry=0.07)
+    assert (cfg.arena.buoy_y_min, cfg.arena.buoy_y_max) == (0.05, 0.85)
+    assert [z.rect for z in cfg.arena.zones.values()] == [
+        (1.42, 0.55, 1.74, 0.81),
+        (1.42, 0.15, 1.74, 0.47),
+        (1.46, 0.19, 1.70, 0.43),
+        (1.50, 0.23, 1.66, 0.39),
+    ]
+
+
+@pytest.mark.parametrize(
+    "x,y,zone",
+    [
+        (1.58, 0.68, "A_top"),
+        (1.44, 0.31, "A_bot"),
+        (1.48, 0.31, "B_bot"),
+        (1.58, 0.31, "C_bot"),
+        (0.5, 0.45, None),
+        (1.5, 0.31, "C_bot"),
+        (1.66, 0.31, "B_bot"),
+        (1.58, 0.23, "B_bot"),
+        (1.58, 0.39, "C_bot"),
+        (1.74, 0.31, None),
+    ],
+)
+def test_exclusive_zones_and_edges(cfg, x, y, zone):
+    assert FieldDetector(cfg).locate_zone(x, y) == zone
+
+
+@pytest.mark.parametrize(
+    "kind,zone,expected",
+    [
+        (t, z, score if t == required else 0)
+        for z, required, score in [
+            ("A_top", "foam", 2),
+            ("A_bot", "foam", 2),
+            ("B_bot", "bottle_cap", 4),
+            ("C_bot", "fishing_net", 6),
+        ]
+        for t in ("foam", "bottle_cap", "fishing_net")
+    ],
+)
+def test_category_matrix(cfg, kind, zone, expected):
+    assert FieldDetector(cfg).zone_score(kind, zone) == expected
+
+
+def test_rotated_area_threshold(cfg):
+    d = FieldDetector(cfg)
+    assert d.danger_overlap_ratio(0.9, 0.834) == pytest.approx(0.30, abs=2e-6)
+    assert (
+        d.danger_overlap_ratio(0.9, 0.833) < 0.30 < d.danger_overlap_ratio(0.9, 0.835)
+    )
+    assert d.danger_overlap_ratio(0.9, 0.85, yaw_deg=45) == pytest.approx(0.5, abs=2e-6)
+    assert d.danger_overlap_ratio(0.5, 0.49) > 0.99
+    assert d.danger_overlap_ratio(0.9, 0.75) == 0
+    assert d.danger_overlap_ratio(0.9, 0.066) == pytest.approx(0.30, abs=2e-6)
+
+
+def test_planner_avoids_solid_obstacles_and_corner_cutting(cfg):
+    p = GridPlanner(cfg)
+    for start, goal in [
+        ((0.23, 0.24), (0.56, 0.24)),
+        ((0.73, 0.50), (1.08, 0.50)),
+        ((0.10, 0.69), (1.58, 0.68)),
+    ]:
+        path = p.plan_path(start, goal)
+        assert path
+        assert all(p.segment_clear(a, b) for a, b in zip([start] + path, path))
+    assert not p.plan_path((0.73, 0.5), (0.91, 0.48))
+    assert not p.plan_path((0.73, 0.5), (0.38, 0.24))
+    p.blocked = [[True] * p.cols for _ in range(p.rows)]
+    assert p.plan_path((0.2, 0.2), (1.5, 0.7)) == []
+
+
+def test_safe_drop_has_no_unsafe_fallback(cfg):
+    d = FieldDetector(cfg)
+    cfg.arms.safe_drop_points = [
+        (0.91, 0.48),
+        (0.5, 0.49),
+        (1.58, 0.68),
+        (0.38, 0.24),
+        (0.3, 0.7),
+    ]
+    assert d.sample_safe_drop_point([]) == (0.3, 0.7)
+    with pytest.raises(ValueError):
+        d.sample_safe_drop_point([(0.3, 0.7)])
+
+
+def test_ai_matches_category_and_ring(cfg):
     bot = AIBotController(cfg)
-    bonus = TrashItem(trash_type="bonus", x=1.00, y=0.45, area_px=120.0)
-    car_a5 = CarPoseSnapshot(x=0.70, y=0.45, yaw_deg=0.0, visible=True)
-    steer, forward = bot.compute_motion("ai_current", car_a5, "NORMAL", [bonus])
-    assert forward > 0.0 or abs(steer) > 0.0
+    pose = CarPoseSnapshot(x=0.95, y=0.68, yaw_deg=0, visible=True)
+    for kind in ("foam", "bottle_cap", "fishing_net"):
+        item = TrashItem(kind, 1.35, 0.55, 200)
+        selected = bot._select_target("ai_risky", pose, [item])
+        assert selected is not None
+        _, name, goal = selected
+        assert cfg.arena.zones[name].trash_type == kind
+        assert bot._detector.locate_zone(*goal) == name
+    assert bot._select_target("ai_safe", pose, [item], remaining_s=0.1) is None
 
 
-async def test_penalty_recovery_and_settled_zone_scoring() -> None:
-    cfg = load_config()
-    cam = MockArenaBackend(cfg.camera)
-    fleet = FleetManager(cfg)
-    arm_bridge = ArmBridge(cfg)
-    dog_bridge = DogBridge(cfg)
-    engine = GameEngine(cfg, cam, fleet, arm_bridge, dog_bridge=dog_bridge)
+def test_trash_uses_marker_homography(cfg):
+    import cv2
 
-    ws1 = _RecordingWs()
-    await fleet.on_car_telemetry(ws1, {"type": "telemetry", "mac": "aa:00:00:00:00:01", "car_id": "A1"})
-    ws1.msgs.clear()
+    t = MarkerTracker(cfg)
+    t._homography = np.array([[0.001, 0, 0.2], [0, -0.001, 0.8], [0, 0, 1.0]])
+    d = FieldDetector(cfg, t.pixel_to_world)
+    image = np.zeros((720, 1280, 3), np.uint8)
+    cv2.circle(image, (1000, 200), 12, (230, 120, 20), -1)
+    found = d.detect_trash(image)
+    assert len(found) == 1 and (found[0].x, found[0].y) == (1.2, 0.6)
 
-    # Put A1 deep inside the whirlpool center (0.42, 0.70) and simulate > 0.2s debounce -> PENALTY
-    fleet.update_pose("A1", CarPoseSnapshot(x=0.42, y=0.70, yaw_deg=0.0, visible=True))
-    await engine._update_penalties(10.0)
-    await engine._update_penalties(10.25)
-    slot = fleet.get_slot("A1")
-    assert slot is not None
-    assert slot.penalty_state == "PENALTY"
-    assert slot.locked is True
-    assert any(m.get("type") == "light" and m.get("mode") == 9 for m in ws1.msgs)
-    assert await fleet.send_move("A1", 0.0, 0.8, source="player") is False
 
-    # Advance > 3.0s -> RECOVERY (white 1Hz w10 + 50% speed cap)
-    ws1.msgs.clear()
-    await engine._update_penalties(13.5)
-    assert slot.penalty_state == "RECOVERY"
-    assert slot.locked is False
-    assert slot.speed_cap == 0.5
-    assert any(m.get("type") == "light" and m.get("mode") == 10 for m in ws1.msgs)
-    assert await fleet.send_move("A1", 0.0, 1.0, source="player") is True
-    move_msg = next(m for m in ws1.msgs if m.get("type") == "move")
-    assert move_msg["y"] <= 0.51  # capped to 50%
+async def push(e, kind="fishing_net", point=(1.58, 0.31), other=False):
+    x, y = point
+    e._fleet.update_pose("A1", CarPoseSnapshot(x=x - 0.05, y=y, visible=True))
+    e._latest_trash = [TrashItem(kind, x - 0.01, y, 200)]
+    await e._update_trash_and_scoring(10)
+    if other:
+        e._fleet.update_pose("A2", CarPoseSnapshot(x=x + 0.05, y=y, visible=True))
+    e._latest_trash = [TrashItem(kind, x, y, 200)]
+    await e._update_trash_and_scoring(10.1)
+    for cid in ("A1", "A2"):
+        e._fleet.update_pose(cid, CarPoseSnapshot(x=0.2, y=0.7, visible=True))
+    await e._update_trash_and_scoring(10.2)
 
-    # Exit whirlpool to clean water -> 0.5s clean -> NORMAL (w2, 100%)
-    fleet.update_pose("A1", CarPoseSnapshot(x=1.40, y=0.22, yaw_deg=0.0, visible=True))
-    ws1.msgs.clear()
-    await engine._update_penalties(14.0)
-    await engine._update_penalties(14.6)
-    assert slot.penalty_state == "NORMAL"
-    assert slot.speed_cap == 1.0
-    assert any(m.get("type") == "light" and m.get("mode") == 2 for m in ws1.msgs)
 
-    # Settled zone scoring in NORMAL: A1 pushes a net smoothly (<=0.13m/step) into C_bot (x3) for >1.5s -> +6 pts
-    engine.match_state = "running"
-    engine._latest_trash = [TrashItem(trash_type="net", x=1.45, y=0.22, area_px=100.0)]
-    await engine._update_trash_and_scoring(20.0)  # A1 within 0.12m sets last_pusher="A1"
-    fleet.update_pose("A1", CarPoseSnapshot(x=1.50, y=0.22, yaw_deg=0.0, visible=True))
-    engine._latest_trash = [TrashItem(trash_type="net", x=1.54, y=0.22, area_px=100.0, zone="B_bot", multiplier=2)]
-    await engine._update_trash_and_scoring(20.1)
-    engine._latest_trash = [TrashItem(trash_type="net", x=1.62, y=0.22, area_px=100.0, zone="C_bot", multiplier=3)]
-    fleet.update_pose("A1", CarPoseSnapshot(x=1.35, y=0.22, yaw_deg=0.0, visible=True))  # detached
-    await engine._update_trash_and_scoring(20.2)
-    await engine._update_trash_and_scoring(21.8)
-    assert slot.score == 6
-    assert slot.net_count == 1
-    assert engine.scores["C"] == 6
+@pytest.mark.parametrize(
+    "kind,point,points",
+    [
+        ("foam", (1.58, 0.68), 2),
+        ("bottle_cap", (1.48, 0.31), 4),
+        ("fishing_net", (1.58, 0.31), 6),
+    ],
+)
+async def test_fixed_score_settle_once_even_after_occlusion(
+    engine, kind, point, points
+):
+    await push(engine, kind, point)
+    for t in np.arange(10.3, 11.7, 0.1):
+        await engine._update_trash_and_scoring(float(t))
+    await engine._update_trash_and_scoring(11.69)
+    assert engine.scores["total"] == 0
+    await engine._update_trash_and_scoring(11.71)
+    slot = engine._fleet.get_slot("A1")
+    assert engine.scores["total"] == slot.score == points
+    assert getattr(slot, f"{kind}_count") == 1
+    engine._latest_trash = []
+    await engine._update_trash_and_scoring(20)
+    engine._latest_trash = [TrashItem(kind, *point, 200)]
+    await engine._update_trash_and_scoring(24)
+    await engine._update_trash_and_scoring(26)
+    assert slot.score == points
+
+
+async def test_wrong_category_not_consumed(engine):
+    await push(engine, "fishing_net", (1.48, 0.31))
+    await engine._update_trash_and_scoring(12)
+    assert (
+        engine.scores["total"] == 0
+        and not next(iter(engine._tracked_trash.values())).scored
+    )
+    engine._fleet.update_pose("A1", CarPoseSnapshot(x=1.50, y=0.31, visible=True))
+    engine._latest_trash = [TrashItem("fishing_net", 1.55, 0.31, 200)]
+    await engine._update_trash_and_scoring(12.1)
+    engine._fleet.update_pose("A1", CarPoseSnapshot(x=0.2, y=0.7, visible=True))
+    await engine._update_trash_and_scoring(12.2)
+    for t in np.arange(12.3, 13.9, 0.1):
+        await engine._update_trash_and_scoring(float(t))
     assert engine.scores["total"] == 6
+
+
+async def test_ambiguity_and_recovery_no_score(engine):
+    await push(engine, other=True)
+    await engine._update_trash_and_scoring(12)
+    assert engine.scores["total"] == 0
+    next(iter(engine._tracked_trash.values())).last_pusher = "A1"
+    engine._fleet.get_slot("A1").penalty_state = "RECOVERY"
+    await engine._update_trash_and_scoring(15)
+    assert engine.scores["total"] == 0
+
+
+async def test_contact_and_slow_drift_reset_settle(engine):
+    await push(engine)
+    engine._fleet.update_pose("A2", CarPoseSnapshot(x=1.63, y=0.31, visible=True))
+    await engine._update_trash_and_scoring(11.5)
+    engine._fleet.update_pose("A2", CarPoseSnapshot(x=0.2, y=0.7, visible=True))
+    for i in range(12):
+        engine._latest_trash = [TrashItem("fishing_net", 1.58 + i * 0.003, 0.31, 200)]
+        await engine._update_trash_and_scoring(11.6 + i * 0.2)
+    assert engine.scores["total"] == 0
+
+
+async def test_penalty_recovery_and_single_half_speed(engine):
+    f = engine._fleet
+    ws = RecordingWs()
+    await f.on_car_telemetry(ws, {"type": "telemetry", "car_id": "A1"})
+    s = f.get_slot("A1")
+    f.update_pose("A1", CarPoseSnapshot(x=0.5, y=0.49, visible=True))
+    await engine._update_penalties(10)
+    await engine._update_penalties(10.25)
+    assert s.penalty_state == "PENALTY" and s.locked
+    assert not await f.send_move("A1", 0, 1)
+    await engine._update_penalties(13.3)
+    assert s.penalty_state == "RECOVERY"
+    ws.msgs.clear()
+    assert await f.send_move("A1", 0, 1)
+    assert ws.msgs[-1]["y"] == 0.5
+    f.update_pose("A1", CarPoseSnapshot(x=0.9, y=0.7, visible=True))
+    await engine._update_penalties(14)
+    await engine._update_penalties(14.49)
+    assert s.penalty_state == "RECOVERY"
+    await engine._update_penalties(14.51)
+    assert s.penalty_state == "NORMAL"
+
+
+def test_ties_counts_then_shared_rank(engine):
+    s = engine._fleet.all_slots()
+    for cid in ("A1", "A2", "A3"):
+        s[cid].score = 6
+    s["A1"].foam_count = s["A2"].foam_count = 3
+    s["A3"].fishing_net_count = 1
+    assert [r["rank"] for r in engine._leaderboard()] == [1, 1, 3, 4]
+
+
+async def test_failed_initial_spawn_leaves_cars_locked(engine):
+    await engine.start_match()
+    assert (
+        engine.match_state == "paused"
+        and engine.match_elapsed_s == 0
+        and engine.last_error
+    )
+    assert all(s.locked for s in engine._fleet.all_slots().values())
+
+
+async def test_finish_locks_all(engine):
+    await engine.finish_match()
+    assert engine.match_state == "finished" and all(
+        s.locked for s in engine._fleet.all_slots().values()
+    )
+    await asyncio.sleep(0)
+
+
+async def test_admin_binding_isolation_and_fifth_car(engine, monkeypatch):
+    monkeypatch.setenv("OCEAN_ADMIN_PIN", "test-only-pin")
+    h = HubWsServer(
+        engine._config,
+        engine._fleet,
+        engine._arm_bridge,
+        match_command_handler=engine.handle_match_command,
+    )
+    a, b = AppClientSession(RecordingWs()), AppClientSession(RecordingWs())
+    h._app_sessions = {1: a, 2: b}
+    await h._handle_app_message(a, {"type": "match_start"})
+    assert a.ws.msgs[-1]["code"] == "admin_required" and engine.match_state == "idle"
+    await h._handle_app_message(
+        a, {"type": "bind_car", "car_id": "A1", "client_name": "same"}
+    )
+    await h._handle_app_message(
+        b, {"type": "bind_car", "car_id": "A1", "client_name": "same"}
+    )
+    assert not b.ws.msgs[-1]["ok"]
+    await h._handle_app_message(b, {"type": "move", "car_id": "A1", "y": 1})
+    assert b.ws.msgs[-1]["code"] == "car_not_bound"
+    await h._handle_app_message(a, {"type": "admin_login", "pin": "test-only-pin"})
+    assert a.is_admin
+    await h._handle_app_message(a, {"type": "set_game_params", "duration_s": 120})
+    assert engine.match_remaining_s == 120
+    assert (
+        await engine._fleet.on_car_telemetry(
+            RecordingWs(), {"type": "telemetry", "car_id": "A5"}
+        )
+        is None
+    )
+
+
+async def test_arm_completion_no_score(engine):
+    async def success(*a, **kw):
+        return ArmResultMsg(task_id="t", arm_id="a03", status="succeeded")
+
+    engine._arm_bridge.dispatch_task = success
+    await engine.trigger_arm_sort("a03", "fishing_net", "C_bot")
+    assert engine.scores["total"] == 0
+    with pytest.raises(ValueError):
+        await engine.trigger_arm_sort("a03", "foam", "C_bot")
+
+
+@pytest.mark.parametrize("cid", ["A1", "A2", "A3", "A4"])
+@pytest.mark.parametrize(
+    "goal", [(1.58, 0.68), (1.44, 0.31), (1.48, 0.31), (1.58, 0.31)]
+)
+def test_all_four_spawns_reach_every_effective_zone(cfg, cid, goal):
+    assert GridPlanner(cfg).plan_path(cfg.cars[cid].spawn, goal)
+
+
+async def test_nine_standard_props_and_home_ack_before_unlock(engine):
+    cfg = engine._config
+    cfg.arms.swept_rect = (0.6, 0.3, 1.0, 0.6)
+    cfg.arms.safe_drop_points = [
+        (0.3, 0.7),
+        (0.48, 0.7),
+        (0.7, 0.7),
+        (0.9, 0.7),
+        (1.3, 0.7),
+        (0.55, 0.2),
+        (0.95, 0.2),
+        (1.15, 0.15),
+        (1.35, 0.15),
+    ]
+    calls = []
+    engine._arm_bridge.snapshot = lambda: {"piper_x": {"online": True}}
+
+    async def dispatch(arm, action, params, **kw):
+        assert all(s.locked for s in engine._fleet.all_slots().values())
+        calls.append((action, params))
+        return ArmResultMsg(task_id="t", arm_id=arm, status="succeeded")
+
+    engine._arm_bridge.dispatch_task = dispatch
+    await engine.start_match()
+    assert engine.match_state == "running"
+    assert calls[-1][0] == "home"
+    await engine._spawn_batch(cfg.game.refill_per_type)
+    types = [p["trash_type"] for a, p in calls if a == "spawn_trash"]
+    assert len(types) == 9 and all(types.count(t) == 3 for t in cfg.trash_types)
+    assert [a for a, p in calls].count("home") == 2
+    assert not cfg.game.extra_refill_enabled
+
+
+async def test_pause_during_initial_placement_never_unlocks_or_auto_homes(engine):
+    cfg = engine._config
+    cfg.arms.swept_rect = (0.6, 0.3, 1.0, 0.6)
+    cfg.arms.safe_drop_points = [(0.3, 0.7)]
+    engine._arm_bridge.snapshot = lambda: {"piper_x": {"online": True}}
+    entered, released = asyncio.Event(), asyncio.Event()
+    calls = []
+
+    async def dispatch(arm, action, params, **kw):
+        calls.append(action)
+        entered.set()
+        await released.wait()
+        return ArmResultMsg(task_id="t", arm_id=arm, status="succeeded")
+
+    engine._arm_bridge.dispatch_task = dispatch
+    starting = asyncio.create_task(engine.start_match())
+    await entered.wait()
+    await engine.pause_match()
+    released.set()
+    await starting
+    assert calls == ["spawn_trash"]
+    assert engine.match_state == "paused" and engine.last_error
+    await engine.resume_match()
+    assert engine.match_state == "paused" and all(
+        s.locked for s in engine._fleet.all_slots().values()
+    )
+
+
+async def test_arm_receiver_accepts_only_new_categories():
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "arm_sdk/src"))
+    from arm_worker.mock_arm import MockDualArmHandler
+    from arm_worker.client_template import DualArmHandler
+
+    arm = MockDualArmHandler()
+    for kind in ("foam", "bottle_cap", "fishing_net"):
+        assert kind in await arm.handle_piper_x("spawn_trash", {"trash_type": kind})
+    with pytest.raises(ValueError):
+        await arm.handle_piper_x("spawn_trash", {"trash_type": "plastic"})
+    with pytest.raises(NotImplementedError):
+        await DualArmHandler().handle_piper_x("home", {})
+
+
+def test_ai_detaches_from_correctly_classified_prop(cfg):
+    bot = AIBotController(cfg)
+    pose = CarPoseSnapshot(x=1.4, y=0.68, yaw_deg=0, visible=True)
+    assert bot.compute_motion(
+        "ai_safe", pose, "NORMAL", [TrashItem("foam", 1.45, 0.68, 200)]
+    ) == (0.0, -0.45)
+
+
+async def test_ai_result_from_before_pause_is_discarded(engine):
+    ws = RecordingWs()
+    await engine._fleet.on_car_telemetry(ws, {"type": "telemetry", "car_id": "A3"})
+    slot = engine._fleet.get_slot("A3")
+    slot.locked = False
+    slot.pose = CarPoseSnapshot(x=1.35, y=0.55, visible=True)
+    engine.match_state = "running"
+    engine._ai_bot.compute_motion = lambda *args: (0.0, 0.6)
+    await engine._drive_ai(100.0)
+    await engine._ai_pending["A3"][0]
+    await engine.pause_match()
+    await engine.resume_match()
+    ws.msgs.clear()
+    await engine._drive_ai(100.1)
+    assert ws.msgs[-1] == {"type": "move", "x": 0.0, "y": 0.0}

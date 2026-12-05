@@ -13,31 +13,29 @@
                                     v
 +------------------+    WS    +------------------------------------------+    WS    +--------------------+
 | 4 台 Android APP | <------> | 地瓜 RDK S100 (192.168.1.221:8765)       | <------> | 机械臂服务 (队友)  |
-| 控制 A1 / A2     | /ws/app  |  - Vision: 识别 A1~A5(2cm码)、垃圾、ABC  | /ws/arm  |  - 松灵 PiPER-X    |
-| 控制 A3 / A4     |          |  - FleetManager: 5车路由、保活、急停     |          |  - 擎羽 A03 柔性臂 |
+| 控制 A1 / A2     | /ws/app  |  - Vision: 识别 A1~A4(2cm码)、垃圾、ABC  | /ws/arm  |  - 松灵 PiPER-X    |
+| 控制 A3 / A4     |          |  - FleetManager: 4车路由、保活、急停     |          |  - 擎羽 A03 柔性臂 |
 +------------------+          |  - GameEngine: 规则、互锁、A/B/C 计分    |          +--------------------+
-                              |  - AIBot: A5 自动追踪推垃圾策略          |
+                              |  - AIBot: A3/A4 分类任务与 A* 路径          |
                               +-------------------+----------------------+
                                                   | WS (/ws/car) over OpenNet-2.4G
                                                   v
                               +------------------------------------------+
-                              | 5 台 ESP32 Tank Spark (同固件)           |
-                              |  A1, A2, A3, A4 (玩家) + A5 (AI Bot)     |
+                              | 4 台 ESP32 Tank Spark (同固件)           |
+                              |  A1, A2 (真人) + A3, A4 (AI)     |
                               +------------------------------------------+
 ```
 
 ## 2. 为什么所有设备通过 RDK S100 Hub 通信？
 
 1. **避免多端抢占小车**：如果 Android App 直接连小车，RDK 无法做全局急停、机械臂防撞互锁、得分判定和玩家/AI 权限隔离。由 RDK 统一收口后，App 发出的遥控指令经 RDK 路由给对应 `A1`–`A4`，既保持低延迟，又具备统一安全保护。
-2. **5 台小车固件完全一致**：不需要为每台小车单独编译 5 份固件。RDK 启动后读取 `board/config/arena.yaml` 的 MAC 映射表（或小车 NVS 中的 `car_id`），自动把接入的 5 台设备识别为 `A1`–`A5`。
+2. **4 台小车固件完全一致**：不需要为每台小车单独编译 4 份固件。RDK 启动后读取 `board/config/arena.yaml` 的 MAC 映射表（或小车 NVS 中的 `car_id`），自动把接入的 4 台设备识别为 `A1`–`A4`。
 3. **机械臂队友零耦合并发开发**：机械臂队友只关注 `arm_sdk/` 和 `docs/protocols/ws-protocol.md`。开发期双方各自用内置 Mock 就能跑通逻辑；现场联调只需连上同一个 `ws://192.168.1.221:8765/ws/arm`（也兼容 RDK 主动连机械臂 WS Server 的适配器模式）。
 
 | `/ws/app` -> 裁判/App | 接收实时 `arena_state`、倒计时、`leaderboard` 与 `penalty_state`，并下发 `match_start`/`pause`/`reset` |
 
-## 3. 场地与《蓝色循环》状态机
+## 3. 确认地图与 v2 游戏机制
 
-1. **180 × 90 cm SeaArena**：在 `board/config/arena.yaml` 中配置 `harbor_rect`、`4` 座固定岛礁（2D A* 栅格避障）、`whirlpool` 椭圆危险区、浮标边界，以及 `A_top` + 嵌套 `A_bot / B_bot / C_bot` 计分区（`locate_zone` 取最高倍率）。
-2. **竞技车辆 (`A1`–`A4`)**：默认 `2 真人 (A1, A2) + 2 AI (A3 稳健走上航道/A_top, A4 冒险抢网进 B/C)`，亦支持在裁判大屏切换 `3P+1AI` / `4P+0AI`。
-3. **洋流扰动车 (`A5`)**：由 `AIBotController` (`ai_current`) 持续沿着预设洋流路径推运 `bonus` 高奖励方块（4 分），在主航道制造动态扰动与高收益机会。
-4. **PiPER-X 投球与防撞**：在 `PREPARING` 及 `RUNNING` 的 `40s`/`70s` 节点由 `GameEngine` 采样安全落点后通过 `/ws/arm` 发送 `spawn_trash`，避开岛礁、漩涡、计分区与小车。
-5. **Web 裁判观赛大屏 (`:8080`)**：`DashboardServer` 提供零依赖实时大屏，支持 `http://192.168.1.221:8080` 实时观赛与裁判控制。
+`board/config/maps/blue_cycle.json` 是几何与分类规则来源，`config.load_config` 统一转换印刷坐标到运行坐标。视觉定位、旋转车身危险区求交、A*、大屏使用同一配置。设备与可调投放时序仍在 `arena.yaml`。
+
+详细机制、净宽及部署限制见 [地图与 v2 规则](maps/blue-cycle/README.md)。普通玩家不能操作他人的车辆或发送管理命令；管理员权限由 `/ws/app` 的 `admin_login` 在服务端验证。机器狗与固件通信接口沿用原协议。
