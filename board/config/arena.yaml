@@ -20,6 +20,7 @@ camera:
   fps: 30
   aruco_dict: "DICT_4X4_50"
   marker_size_m: 0.02
+  calibration_max_age_s: 3.0
 
 # Single geometry/rules source shared with the confirmed 180 × 90 cm print map.
 map_file: maps/blue_cycle.json

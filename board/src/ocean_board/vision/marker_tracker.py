@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from time import monotonic
 
 import cv2
 import numpy as np
@@ -10,7 +11,7 @@ from ocean_board.protocol import CarPoseSnapshot
 
 
 class MarkerTracker:
-    """Tracks 2cm x 2cm overhead ArUco tags for A1..A4 and arena corner homography."""
+    """Resolve car position and heading in the four-corner arena coordinate system."""
 
     def __init__(self, config: AppConfig) -> None:
         self._config = config
@@ -26,7 +27,14 @@ class MarkerTracker:
         self._marker_to_car: dict[int, str] = {
             defn.marker_id: car_id for car_id, defn in config.cars.items()
         }
+        self._corner_ids = tuple(config.arena.corner_marker_ids)
+        if len(self._corner_ids) != 4 or len(set(self._corner_ids)) != 4:
+            raise ValueError("Arena calibration requires four distinct corner IDs")
+        if len(self._marker_to_car) != len(config.cars) or set(self._corner_ids) & self._marker_to_car.keys():
+            raise ValueError("Each car and arena corner must have a unique marker ID")
         self._homography: np.ndarray | None = None
+        self._frame_size: tuple[int, int] | None = None
+        self._calibrated_at = 0.0
 
     def _detect(self, gray: np.ndarray) -> tuple[list[np.ndarray], np.ndarray | None]:
         if self._detector is not None:
@@ -35,64 +43,81 @@ class MarkerTracker:
             corners, ids, _ = cv2.aruco.detectMarkers(gray, self._aruco_dict, parameters=self._params)  # type: ignore[attr-defined]
         return corners, ids
 
-    def _update_homography(self, corners: list[np.ndarray], ids: np.ndarray | None) -> None:
-        if ids is None:
+    @property
+    def calibrated(self) -> bool:
+        return self._homography is not None
+
+    def _update_homography(
+        self, corners: list[np.ndarray], ids: np.ndarray, now: float
+    ) -> None:
+        centers: dict[int, np.ndarray] = {}
+        for raw_id, points in zip(ids.flatten(), corners):
+            marker_id = int(raw_id)
+            if marker_id not in self._corner_ids:
+                continue
+            if marker_id in centers:
+                return
+            # A quadrilateral's diagonal intersection stays centered under perspective.
+            a, b, c, d = np.column_stack((points[0], np.ones(4)))
+            center = np.cross(np.cross(a, c), np.cross(b, d))
+            if not np.isfinite(center).all() or np.isclose(center[2], 0):
+                return
+            centers[marker_id] = center[:2] / center[2]
+
+        if len(centers) != 4:
             return
-        corner_ids = self._config.arena.corner_marker_ids
-        if len(corner_ids) != 4:
+        src = np.array([centers[mid] for mid in self._corner_ids], dtype=np.float32)
+        if not cv2.isContourConvex(src) or cv2.contourArea(src) < 1.0:
             return
 
-        id_to_center: dict[int, np.ndarray] = {}
-        for idx, marker_id in enumerate(ids.flatten()):
-            if int(marker_id) in corner_ids:
-                pts = corners[idx][0]
-                id_to_center[int(marker_id)] = pts.mean(axis=0)
-
-        if len(id_to_center) != 4:
-            return
-
-        w = self._config.arena.width_m
-        h = self._config.arena.height_m
-        src_pts = np.array([id_to_center[mid] for mid in corner_ids], dtype=np.float32)
-        dst_pts = np.array([[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]], dtype=np.float32)
-        mat, _ = cv2.findHomography(src_pts, dst_pts)
-        if mat is not None:
-            self._homography = mat
+        w, h = self._config.arena.width_m, self._config.arena.height_m
+        dst = np.array([[0, 0], [w, 0], [w, h], [0, h]], dtype=np.float32)
+        transform = cv2.getPerspectiveTransform(src, dst)
+        if np.isfinite(transform).all() and np.linalg.matrix_rank(transform) == 3:
+            self._homography = transform
+            self._calibrated_at = now
 
     def pixel_to_world(self, px: float, py: float, img_w: int, img_h: int) -> tuple[float, float]:
-        if self._homography is not None:
-            pt = np.array([[[px, py]]], dtype=np.float32)
-            mapped = cv2.perspectiveTransform(pt, self._homography)[0][0]
-            return round(float(mapped[0]), 3), round(float(mapped[1]), 3)
-
-        # Fallback linear mapping before corner calibration is visible
-        wx = (px / max(1, img_w)) * self._config.arena.width_m
-        wy = (1.0 - py / max(1, img_h)) * self._config.arena.height_m
-        return round(wx, 3), round(wy, 3)
+        if self._homography is None or (
+            self._frame_size is not None and self._frame_size != (img_w, img_h)
+        ):
+            raise ValueError("Arena coordinates require a calibrated frame")
+        pt = np.array([[[px, py]]], dtype=np.float32)
+        x, y = cv2.perspectiveTransform(pt, self._homography)[0][0]
+        return round(float(x), 3), round(float(y), 3)
 
     def track(self, frame_bgr: np.ndarray) -> dict[str, CarPoseSnapshot]:
         img_h, img_w = frame_bgr.shape[:2]
+        frame_size = (img_w, img_h)
+        now = monotonic()
+        if (
+            self._frame_size != frame_size
+            or now - self._calibrated_at > self._config.camera.calibration_max_age_s
+        ):
+            self._homography = None
+        self._frame_size = frame_size
+
         gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
         corners, ids = self._detect(gray)
-        self._update_homography(corners, ids)
+        if ids is not None:
+            self._update_homography(corners, ids, now)
 
-        poses: dict[str, CarPoseSnapshot] = {
-            car_id: CarPoseSnapshot(visible=False) for car_id in self._config.cars
-        }
-        if ids is None:
+        poses = {car_id: CarPoseSnapshot(visible=False) for car_id in self._config.cars}
+        transform = self._homography
+        if ids is None or transform is None:
             return poses
 
-        for idx, raw_id in enumerate(ids.flatten()):
+        for raw_id, points in zip(ids.flatten(), corners):
             car_id = self._marker_to_car.get(int(raw_id))
-            if not car_id:
+            if car_id is None:
                 continue
-            pts = corners[idx][0]  # TL, TR, BR, BL in marker frame
-            center = pts.mean(axis=0)
-            # Top edge midpoint (between corner 0 and 1) defines forward direction
-            front_mid = (pts[0] + pts[1]) * 0.5
-            wx, wy = self.pixel_to_world(float(center[0]), float(center[1]), img_w, img_h)
-            fx, fy = self.pixel_to_world(float(front_mid[0]), float(front_mid[1]), img_w, img_h)
-            yaw_deg = round(math.degrees(math.atan2(fy - wy, fx - wx)), 1)
-            poses[car_id] = CarPoseSnapshot(x=wx, y=wy, yaw_deg=yaw_deg, visible=True)
-
+            world_corners = cv2.perspectiveTransform(points, transform)[0]
+            center = world_corners.mean(axis=0)
+            forward = world_corners[:2].mean(axis=0) - center
+            poses[car_id] = CarPoseSnapshot(
+                x=round(float(center[0]), 3),
+                y=round(float(center[1]), 3),
+                yaw_deg=round(math.degrees(math.atan2(forward[1], forward[0])), 1),
+                visible=True,
+            )
         return poses

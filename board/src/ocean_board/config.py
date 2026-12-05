@@ -32,6 +32,7 @@ class CameraConfig(BaseModel):
     fps: int = 30
     aruco_dict: str = "DICT_4X4_50"
     marker_size_m: float = 0.02
+    calibration_max_age_s: float = Field(default=3.0, gt=0)
 
 
 class IslandConfig(BaseModel):

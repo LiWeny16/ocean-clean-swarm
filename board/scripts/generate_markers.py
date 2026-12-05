@@ -1,4 +1,4 @@
-"""Generate printable 2cm x 2cm ArUco markers for A1..A4 cars and 4 arena corners."""
+"""Generate printable ArUco tags using the arena configuration."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+
+from ocean_board.config import load_config
 
 DPI = 300
 MM_TO_PX = DPI / 25.4
@@ -43,28 +45,25 @@ def build_tile(aruco_dict: cv2.aruco.Dictionary, marker_id: int, label: str, siz
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Generate 2cm x 2cm ArUco tags for A1..A4")
+    parser = argparse.ArgumentParser(description="Generate ArUco tags from arena.yaml")
+    parser.add_argument("--config", type=Path)
     parser.add_argument("--out", type=Path, default=Path("output/markers"))
-    parser.add_argument("--size-mm", type=float, default=20.0)
+    parser.add_argument("--size-mm", type=float, help="Override the configured marker size")
     args = parser.parse_args()
 
-    args.out.mkdir(parents=True, exist_ok=True)
-    aruco_dict = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
+    cfg = load_config(args.config)
+    size_mm = args.size_mm if args.size_mm is not None else cfg.camera.marker_size_m * 1000
+    if mm(size_mm) < 6:
+        parser.error("Marker size is too small for the printed pattern")
 
-    specs = [
-        (1, "A1"),
-        (2, "A2"),
-        (3, "A3"),
-        (4, "A4"),
-        (10, "CORNER-BL"),
-        (11, "CORNER-BR"),
-        (12, "CORNER-TR"),
-        (13, "CORNER-TL"),
-    ]
+    args.out.mkdir(parents=True, exist_ok=True)
+    aruco_dict = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, cfg.camera.aruco_dict))
+    specs = [(car.marker_id, car_id) for car_id, car in cfg.cars.items()]
+    specs.extend(zip(cfg.arena.corner_marker_ids, ("CORNER-BL", "CORNER-BR", "CORNER-TR", "CORNER-TL"), strict=True))
 
     tiles: list[np.ndarray] = []
     for mid, label in specs:
-        tile = build_tile(aruco_dict, mid, label, size_mm=args.size_mm)
+        tile = build_tile(aruco_dict, mid, label, size_mm=size_mm)
         out_file = args.out / f"marker_{mid:02d}_{label}.png"
         cv2.imwrite(str(out_file), tile)
         tiles.append(tile)
@@ -74,7 +73,7 @@ def main() -> None:
     sheet = np.full((a4_h, a4_w), 255, dtype=np.uint8)
     cv2.putText(
         sheet,
-        f"Ocean Clean Swarm - {args.size_mm:.0f}mm x {args.size_mm:.0f}mm ArUco (Print at 100% scale / 300 DPI)",
+        f"Ocean Clean Swarm - {size_mm:.0f}mm x {size_mm:.0f}mm ArUco (Print at 100% scale / 300 DPI)",
         (mm(15), mm(18)),
         cv2.FONT_HERSHEY_SIMPLEX,
         0.65,

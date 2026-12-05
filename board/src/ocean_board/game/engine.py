@@ -567,6 +567,13 @@ class GameEngine:
                 or self.match_state != "running"
             ):
                 continue
+            if not slot.pose.visible:
+                stale = self._ai_pending.pop(cid, None)
+                if stale is not None:
+                    stale[0].cancel()
+                if slot.last_motion != (0.0, 0.0):
+                    await self._fleet.send_stop(cid)
+                continue
             if cid in self._ai_pending or now - self._ai_requested.get(cid, 0) < 0.25:
                 continue
             occupied = [
@@ -606,7 +613,9 @@ class GameEngine:
             if pkt is not None:
                 for cid, pose in self._tracker.track(pkt.color_bgr).items():
                     self._fleet.update_pose(cid, pose)
-                self._latest_trash = self._detector.detect_trash(pkt.color_bgr)
+                self._latest_trash = (
+                    self._detector.detect_trash(pkt.color_bgr) if self._tracker.calibrated else []
+                )
             else:
                 self._latest_trash = []
                 for slot in self._fleet.all_slots().values():

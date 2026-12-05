@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import json
 
+import pytest
+
 from ocean_board.config import load_config
 from ocean_board.hub.arm_bridge import ArmBridge
 from ocean_board.hub.fleet_manager import FleetManager
@@ -146,3 +148,42 @@ async def test_concurrent_app_switches_cannot_claim_the_same_car(monkeypatch) ->
     assert await asyncio.wait_for(second_switch, 1) is False
     assert first.bound_car_id == "A3"
     assert second.bound_car_id == "A2"
+
+
+def test_corner_calibration_is_required_and_expires(monkeypatch) -> None:
+    from ocean_board.vision import marker_tracker
+
+    now = [100.0]
+    monkeypatch.setattr(marker_tracker, "monotonic", lambda: now[0])
+    cfg = load_config()
+    tracker = MarkerTracker(cfg)
+    full_frame = MockArenaBackend(cfg.camera).read().color_bgr
+    missing_corner = full_frame.copy()
+    missing_corner[:100, :100] = 235
+
+    assert not any(p.visible for p in tracker.track(missing_corner).values())
+    with pytest.raises(ValueError, match="calibrated"):
+        tracker.pixel_to_world(100, 100, cfg.camera.width, cfg.camera.height)
+
+    assert tracker.track(full_frame)["A1"].visible
+    now[0] += cfg.camera.calibration_max_age_s / 2
+    assert tracker.track(missing_corner)["A1"].visible
+    now[0] += cfg.camera.calibration_max_age_s
+    assert not any(p.visible for p in tracker.track(missing_corner).values())
+    assert tracker.track(full_frame)["A1"].visible
+
+
+async def test_ai_stops_when_car_pose_is_lost() -> None:
+    from ocean_board.game.engine import GameEngine
+
+    cfg = load_config()
+    fleet = FleetManager(cfg)
+    engine = GameEngine(cfg, MockArenaBackend(cfg.camera), fleet, ArmBridge(cfg))
+    ws = DummyWs()
+    await fleet.on_car_telemetry(ws, {"type": "telemetry", "car_id": "A3"})
+    await fleet.set_locked("A3", False)
+    engine.match_state = "running"
+    assert await fleet.send_move("A3", 0.0, 0.5, source="ai_bot")
+    await engine._drive_ai(100.0)
+    assert json.loads(ws.sent[-1]) == {"type": "move", "x": 0.0, "y": 0.0}
+    assert "A3" not in engine._ai_pending
