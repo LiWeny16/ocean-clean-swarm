@@ -37,6 +37,7 @@ ocean-clean-swarm/
 | **主控 IP / SSH** | `192.168.1.221` (`root` / `root`) | Ubuntu 22.04 aarch64，Python 3.10 + `uv` |
 | **无线网络 (2.4G)** | SSID: `OpenNet-2.4G` / 密码: `454888395` | ESP32 小车与 Android 手机统一接入 |
 | **OpenWrt 网关** | `192.168.1.1` | 全场设备位于同一 `192.168.1.0/24` 网段 |
+| **RDK X5 LE 开发板** | `192.168.1.192` | 接入 `OpenNet-2.4G`，由 OpenWrt 保留 DHCP 地址。登录用 `ssh root@192.168.1.192` |
 | **Vbot 机器狗** | `192.168.1.116` (`vbot` / `vbot`) | 固定 IP，通过 `/ws/dog` 播报游戏情绪语音与动作 |
 | **核心 WS Hub** | `ws://192.168.1.221:8765` | 统一承载 `/ws/car`、`/ws/app`、`/ws/arm`、`/ws/dog` |
 | **UDP 辅助发现** | `0.0.0.0:8766` | 响应 `SPARKBOT_DISCOVER` 返回 `ws_port: 8765` |
