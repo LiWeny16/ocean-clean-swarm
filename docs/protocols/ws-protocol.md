@@ -96,7 +96,9 @@ v2 不兼容旧垃圾枚举和倍率：删除 `plastic/net/bonus`、`multiplier`
 {"type":"arm_spawn"}
 ```
 
-`mode`：`2p2ai / 3p1ai / 4p0ai`；`role`：`player / ai_safe / ai_risky`。角色与时长只能在 idle/finished 修改，时长范围 10–600 秒。`arm_spawn` 仅在暂停且机械臂空闲时补投每类 1 件。`estop_all` 锁住四台小车并停止机械臂。机械臂长任务不会阻塞同一管理连接接收急停。
+`mode`：`2p2ai / 3p1ai / 4p0ai`；`role`：`player / ai_safe / ai_risky`。角色与时长只能在 idle/finished 修改，时长范围 10–600 秒。`arm_spawn` 仅在暂停且机械臂空闲时补投每类 1 件。`estop_all` 锁住四台小车并停止机械臂。机械臂长任务不会阻塞同一管理连接接收急停。即使比赛已暂停，补投过程中再次发送 `match_pause` 或 `estop_all` 也会取消该批次剩余动作，不自动归位或解锁；确认机械臂安全待机并复位比赛后才能重新开始。
+
+运动坐标约定：`move.x > 0` 向右转（顺时针），`move.y > 0` 向前。世界坐标 `yaw_deg` 则逆时针为正，AI 必须转换转向符号；底盘采用左轮 `y + x`、右轮 `y - x` 的差速混合。
 
 回包 `match_ack` 含 `ok`、`cmd`、`match_state`、`message`；开始失败保持暂停并返回原因。`speed/light/dance/motor_config/shake/emotion/game_event/dog_react` 属于管理命令。底盘动作还受锁车与惩罚限制。
 

@@ -123,8 +123,10 @@ def _steer_toward(pose, x, y, speed=0.65):
     err = (
         math.degrees(math.atan2(y - pose.y, x - pose.x)) - pose.yaw_deg + 180
     ) % 360 - 180
+    # World yaw increases counterclockwise; positive chassis x turns clockwise
+    # (left = throttle + steer, right = throttle - steer).
     # Rotate in place before driving across a planned corridor.
-    return round(max(-0.85, min(0.85, err / 55)), 2), speed if abs(err) < 35 else 0.0
+    return round(max(-0.85, min(0.85, -err / 55)), 2), speed if abs(err) < 35 else 0.0
 
 
 class AIBotController:
@@ -299,8 +301,9 @@ class AIBotController:
         ):
             return _steer_toward(pose, *goal, speed=0.65)
         path = self._planner.plan_path((pose.x, pose.y), behind, occupied)
-        return (
-            _steer_toward(pose, *path[min(3, len(path) - 1)], speed=0.65)
-            if path
-            else (0.0, 0.0)
-        )
+        # A* validates adjacent edges, not shortcuts across a corner. Only skip
+        # waypoints when the direct segment preserves the same obstacle margin.
+        for waypoint in reversed(path[:4]):
+            if self._planner.segment_clear((pose.x, pose.y), waypoint, occupied):
+                return _steer_toward(pose, *waypoint, speed=0.65)
+        return 0.0, 0.0

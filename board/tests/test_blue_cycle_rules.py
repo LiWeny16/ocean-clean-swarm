@@ -3,7 +3,7 @@ import json
 import numpy as np
 import pytest
 from ocean_board.config import load_config
-from ocean_board.game.ai_bot import AIBotController, GridPlanner
+from ocean_board.game.ai_bot import AIBotController, GridPlanner, _steer_toward
 from ocean_board.game.engine import GameEngine
 from ocean_board.hub.arm_bridge import ArmBridge
 from ocean_board.hub.fleet_manager import FleetManager
@@ -453,3 +453,66 @@ async def test_ai_result_from_before_pause_is_discarded(engine):
     ws.msgs.clear()
     await engine._drive_ai(100.1)
     assert ws.msgs[-1] == {"type": "move", "x": 0.0, "y": 0.0}
+
+
+@pytest.mark.parametrize("heading,target", [(0, 90), (0, -90), (170, -170), (-170, 170)])
+def test_ai_turn_converges_with_chassis_motor_mixer(heading, target):
+    import math
+
+    pose = CarPoseSnapshot(x=0, y=0, yaw_deg=heading, visible=True)
+    goal = (math.cos(math.radians(target)), math.sin(math.radians(target)))
+    for _ in range(100):
+        steer, throttle = _steer_toward(pose, *goal)
+        # Chassis contract: left = throttle + steer, right = throttle - steer.
+        # Faster left wheel rotates clockwise, decreasing the world-space yaw.
+        curved_x = steer * (0.60 + 0.40 * abs(steer))
+        curved_y = throttle * (0.65 + 0.35 * abs(throttle))
+        left, right = curved_y + curved_x, curved_y - curved_x
+        pose.yaw_deg += (right - left) * 5
+    error = abs((target - pose.yaw_deg + 180) % 360 - 180)
+    assert error < 1
+
+
+@pytest.mark.parametrize("command", ["match_pause", "estop_all"])
+async def test_stop_during_paused_manual_refill_cancels_remaining_batch(engine, command):
+    engine.match_state = "paused"
+    engine._config.arms.swept_rect = (0.6, 0.3, 1.0, 0.6)
+    engine._config.arms.safe_drop_points = [(0.3, 0.7), (0.48, 0.7), (0.7, 0.7)]
+    engine._arm_bridge.snapshot = lambda: {"piper_x": {"online": True}}
+    entered, released = asyncio.Event(), asyncio.Event()
+    calls = []
+
+    async def dispatch(arm, action, params, **kw):
+        calls.append(action)
+        entered.set()
+        await released.wait()
+        return ArmResultMsg(task_id="t", arm_id=arm, status="succeeded")
+
+    engine._arm_bridge.dispatch_task = dispatch
+    refill = asyncio.create_task(engine.handle_match_command({"type": "arm_spawn"}))
+    await entered.wait()
+    await engine.handle_match_command({"type": command})
+    released.set()
+    reply = await refill
+    assert calls == ["spawn_trash"]
+    assert not reply["ok"] and engine.last_error
+    await engine.resume_match()
+    assert engine.match_state == "paused"
+    assert all(slot.locked for slot in engine._fleet.all_slots().values())
+
+
+def test_ai_lookahead_does_not_cut_across_obstacle_clearance(cfg, monkeypatch):
+    bot = AIBotController(cfg)
+    pose = CarPoseSnapshot(x=0.255, y=0.145, yaw_deg=-90, visible=True)
+    item = TrashItem("foam", 0.635, 0.24, 200)
+    monkeypatch.setattr(bot, "_select_target", lambda *args: (item, "A_top", (1.58, 0.24)))
+    commanded = []
+
+    def steer(pose, x, y, speed):
+        commanded.append((x, y))
+        return 0, speed
+
+    monkeypatch.setattr("ocean_board.game.ai_bot._steer_toward", steer)
+    bot.compute_motion("ai_safe", pose, "NORMAL", [item])
+    assert commanded
+    assert bot._planner.segment_clear((pose.x, pose.y), commanded[0])

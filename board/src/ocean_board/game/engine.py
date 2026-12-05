@@ -137,9 +137,13 @@ class GameEngine:
             self._starting = False
 
     async def pause_match(self) -> None:
-        if self.match_state in ("running", "preparing"):
+        if self.match_state in ("running", "preparing") or (
+            self.match_state == "paused" and self.arm_busy
+        ):
             self._epoch += 1
             self.match_state = "paused"
+            if self.arm_busy:
+                self.last_error = "Placement interrupted; confirm arm standby and reset before restarting"
             await self._lock_all()
 
     async def resume_match(self) -> None:
