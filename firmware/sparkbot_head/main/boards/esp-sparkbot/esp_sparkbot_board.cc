@@ -517,7 +517,7 @@ public:
     }
 
     virtual void ControlChassisLight(int mode) override {
-        if (mode < LIGHT_MODE_ALWAYS_ON || mode > LIGHT_MODE_SLEEP) {
+        if (mode < LIGHT_MODE_ALWAYS_ON || mode >= LIGHT_MODE_MAX) {
             ESP_LOGW(TAG, "Invalid chassis light mode: %d", mode);
             return;
         }

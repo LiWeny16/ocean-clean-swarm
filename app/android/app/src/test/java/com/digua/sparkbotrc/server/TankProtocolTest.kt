@@ -124,4 +124,28 @@ class TankProtocolTest {
         assertNull(TankProtocol.decodeInbound("""{"type":"unknown_msg"}"""))
         assertNull(TankProtocol.decodeInbound("""{"hello":"world"}"""))
     }
+
+    @Test
+    fun `decodeInbound parses Blue Cycle arena_state leaderboard and penalty`() {
+        val raw = """
+            {
+              "type": "arena_state",
+              "ts": 123.4,
+              "match_state": "running",
+              "remaining_s": 82.5,
+              "scores": {"A": 2, "B": 4, "C": 6, "total": 12},
+              "leaderboard": [{"car_id": "A1", "role": "player", "score": 6, "rank": 1}],
+              "bound_car": "A1",
+              "cars": {
+                "A1": {"role": "player", "online": true, "score": 6, "penalty_state": "PENALTY", "speed_cap": 0.0}
+              }
+            }
+        """.trimIndent()
+        val msg = TankProtocol.decodeInbound(raw) as TankProtocol.ArenaState
+        assertEquals("running", msg.matchState)
+        assertEquals(82.5f, msg.remainingS)
+        assertEquals(12, msg.scores.total)
+        assertEquals("PENALTY", msg.cars["A1"]?.penaltyState)
+        assertEquals(1, msg.leaderboard.first().rank)
+    }
 }

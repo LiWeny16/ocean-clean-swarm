@@ -52,7 +52,7 @@
 | `shake` | `{"type":"shake","emotion":"loving","status":"A1 · SELECTED","message":"Player Ready!"}` | 原地左右轻扭抖动（约 0.46s），同时切换表情与状态提示（选车/得分反馈） |
 | `emotion` | `{"type":"emotion","emotion":"laughing","status":"A1 · SCORED","message":"+10 pts","sound":"success"}` | 切换屏幕 64px 表情（`neutral/happy/laughing/loving/cool/thinking/surprised/shocked/sleepy/angry/winking` 等） |
 | `speed` | `{"type":"speed","coeff":0.75}` | 速度系数 `[0.2, 1.0]` |
-| `light` | `{"type":"light","mode":3}` | 底盘灯效 `2..8` |
+| `light` | `{"type":"light","mode":9}` | 底盘灯效：`2..8` 常规灯效；`9` (`PENALTY` 2Hz 红灯爆闪)；`10` (`RECOVERY` 1Hz 白灯慢闪) |
 | `dance` | `{"type":"dance"}` | 触发跳舞动作 |
 | `motor_config` | `{"type":"motor_config","left_invert":false,"right_invert":true,"swap_lr":false}` | 电机方向校准 |
 | `set_car_id` | `{"type":"set_car_id","car_id":"A1"}` | 将逻辑车号写入小车 NVS `"tank_ctrl"` |
@@ -76,6 +76,10 @@
 {"type": "light", "car_id": "A1", "mode": 3}
 {"type": "dance", "car_id": "A1"}
 {"type": "estop", "car_id": "A1"}
+{"type": "match_start", "mode": "2p2ai"}
+{"type": "match_pause"}
+{"type": "match_resume"}
+{"type": "match_reset"}
 {"type": "ping", "ts": 1733400000000}
 ```
 
@@ -173,17 +177,16 @@
   "type": "arm_command",
   "task_id": "task-0001",
   "arm_id": "piper_x",
-  "action": "sort_trash",
+  "action": "spawn_trash",
   "params": {
-    "trash_type": "recyclable",
-    "source_zone": "staging",
-    "target_zone": "B",
-    "target_pose": null
+    "trash_type": "plastic",
+    "target_pose": {"x": 0.65, "y": 0.42, "z": 0.05}
   },
-  "timeout_s": 15.0
+  "timeout_s": 10.0
 }
 ```
   常见 `action` 约定（可在联调中扩展）：
+  - `spawn_trash`：按 `trash_type`（`plastic` | `net`）将目标投放到安全避障落点 `target_pose`
   - `home`：回到安全待机位
   - `pick_and_place`：从 `source_pose` / `source_zone` 抓取并放置到 `target_pose` / `target_zone`
   - `sort_trash`：按 `trash_type` / `target_zone`（`A` | `B` | `C`）执行预设分拣动作

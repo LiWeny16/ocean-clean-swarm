@@ -19,6 +19,10 @@ class DualArmHandler:
 
     async def handle_piper_x(self, action: str, params: dict[str, Any]) -> str:
         logger.info("[PiPER-X] Executing action=%s params=%s", action, params)
+        if action == "spawn_trash":
+            trash_type = params.get("trash_type", "plastic")
+            pose = params.get("target_pose", {})
+            logger.info("[PiPER-X] Spawning %s at (x=%.3f, y=%.3f, z=%.3f)", trash_type, float(pose.get("x", 0.0)), float(pose.get("y", 0.0)), float(pose.get("z", 0.05)))
         # TODO: Call PiPER-X SDK / gripper API here
         await asyncio.sleep(0.5)
         return f"piper_x finished {action}"

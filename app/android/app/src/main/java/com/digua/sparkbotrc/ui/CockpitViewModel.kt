@@ -51,6 +51,9 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     val hubRttMs: StateFlow<Long?> = hubClient.rttMs
     val arenaScores: StateFlow<TankProtocol.ArenaScores> = hubClient.arenaScores
     val arenaCars: StateFlow<Map<String, TankProtocol.ArenaCarSnapshot>> = hubClient.arenaCars
+    val matchState: StateFlow<String> = hubClient.matchState
+    val matchRemainingS: StateFlow<Float> = hubClient.matchRemainingS
+    val leaderboard: StateFlow<List<TankProtocol.LeaderboardEntry>> = hubClient.leaderboard
 
     val serverStatus: StateFlow<ServerStatus> = wsServer.serverStatus
     val clientConnected: StateFlow<Boolean> = wsServer.clientConnected

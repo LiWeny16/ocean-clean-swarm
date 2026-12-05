@@ -60,6 +60,15 @@ class HubWsClient {
     private val _arenaCars = MutableStateFlow<Map<String, TankProtocol.ArenaCarSnapshot>>(emptyMap())
     val arenaCars: StateFlow<Map<String, TankProtocol.ArenaCarSnapshot>> = _arenaCars.asStateFlow()
 
+    private val _matchState = MutableStateFlow("idle")
+    val matchState: StateFlow<String> = _matchState.asStateFlow()
+
+    private val _matchRemainingS = MutableStateFlow(100f)
+    val matchRemainingS: StateFlow<Float> = _matchRemainingS.asStateFlow()
+
+    private val _leaderboard = MutableStateFlow<List<TankProtocol.LeaderboardEntry>>(emptyList())
+    val leaderboard: StateFlow<List<TankProtocol.LeaderboardEntry>> = _leaderboard.asStateFlow()
+
     private val _rttMs = MutableStateFlow<Long?>(null)
     val rttMs: StateFlow<Long?> = _rttMs.asStateFlow()
 
@@ -176,7 +185,10 @@ class HubWsClient {
                             _rttMs.value = rtt
                         }
                         is TankProtocol.ArenaState -> {
+                            _matchState.value = msg.matchState
+                            _matchRemainingS.value = msg.remainingS
                             _arenaScores.value = msg.scores
+                            _leaderboard.value = msg.leaderboard
                             _arenaCars.value = msg.cars
                             val car = msg.cars[desiredCarId]
                             _boundCarOnline.value = car?.online == true

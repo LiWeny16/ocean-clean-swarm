@@ -13,6 +13,7 @@ from ocean_board.hub.dog_bridge import DogBridge
 from ocean_board.hub.fleet_manager import FleetManager
 from ocean_board.hub.ws_server import HubWsServer
 from ocean_board.vision.camera import create_camera
+from ocean_board.web.dashboard import DashboardServer
 
 
 async def run_controller(config_path: str | None, camera_override: str | None) -> None:
@@ -25,7 +26,15 @@ async def run_controller(config_path: str | None, camera_override: str | None) -
     arm_bridge = ArmBridge(cfg)
     dog_bridge = DogBridge(cfg)
     engine = GameEngine(cfg, camera, fleet, arm_bridge, dog_bridge=dog_bridge)
-    hub = HubWsServer(cfg, fleet, arm_bridge, dog_bridge=dog_bridge, state_provider=engine.build_arena_state)
+    hub = HubWsServer(
+        cfg,
+        fleet,
+        arm_bridge,
+        dog_bridge=dog_bridge,
+        state_provider=engine.build_arena_state,
+        match_command_handler=engine.handle_match_command,
+    )
+    dashboard = DashboardServer(cfg, engine.build_arena_state)
 
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -36,11 +45,13 @@ async def run_controller(config_path: str | None, camera_override: str | None) -
             pass
 
     await hub.start()
+    await dashboard.start()
     try:
         await engine.run(hub, stop_event)
     finally:
         await fleet.send_estop_all()
         await arm_bridge.estop_all()
+        await dashboard.stop()
         await hub.stop()
         camera.stop()
 

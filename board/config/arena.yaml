@@ -1,4 +1,4 @@
-# Ocean Clean Swarm - RDK S100 (192.168.1.221) 主控配置文件
+# 《蓝色循环》(Blue Cycle) - RDK S100 (192.168.1.221) 主控配置文件
 
 network:
   rdk_ip: "192.168.1.221"
@@ -7,6 +7,7 @@ network:
   ws_host: "0.0.0.0"
   ws_port: 8765
   udp_discover_port: 8766
+  web_port: 8080
 
 camera:
   # auto: 优先尝试 Gemini 335 (pyorbbecsdk2)，其次 UVC OpenCV，都不可用则降级 mock
@@ -19,27 +20,63 @@ camera:
   marker_size_m: 0.02
 
 arena:
-  width_m: 2.0
-  height_m: 1.5
+  # 正式地图尺寸: 180 x 90 cm
+  width_m: 1.80
+  height_m: 0.90
   # 场地四角标定 ArUco ID: [左下(0,0), 右下(W,0), 右上(W,H), 左上(0,H)]
   corner_marker_ids: [10, 11, 12, 13]
+  # 左侧港口出发区 (14 x 56 cm)
+  harbor_rect: [0.00, 0.17, 0.14, 0.73]
+  # 上下浮标边界 (y < 0.04 或 y > 0.86 视为越界危险区)
+  buoy_y_min: 0.04
+  buoy_y_max: 0.86
+  # 四座固定岛屿障碍物 [x_min, y_min, x_max, y_max] (单位: 米)
+  islands:
+    - name: "island_left"
+      rect: [0.34, 0.3975, 0.445, 0.5025]      # 10.5 x 10.5 cm
+    - name: "island_mid_top"
+      rect: [0.82, 0.58, 0.88, 0.64]           # 6 x 6 cm
+    - name: "island_mid_bot"
+      rect: [0.82, 0.24, 0.88, 0.30]           # 6 x 6 cm
+    - name: "island_right"
+      rect: [1.30, 0.38, 1.44, 0.52]           # 14 x 14 cm (放置 RDK)
+  # 旋流/漩涡危险区 (32 x 14 cm 椭圆，靠近港口偏左上)
+  whirlpool:
+    cx: 0.42
+    cy: 0.70
+    rx: 0.16
+    ry: 0.07
+  # 中央机械臂作业参考区 (17 x 17 cm)
+  arm_zone_rect: [0.815, 0.365, 0.985, 0.535]
+  # 计分区 (右侧：上方 A区 + 下方嵌套 A/B/C 三级区)
   zones:
-    A:
-      trash_type: "plastic"
-      points_awarded: 10
-      # 多边形顶点 [[x, y], ...] 单位: 米
-      polygon: [[0.10, 1.05], [0.55, 1.05], [0.55, 1.45], [0.10, 1.45]]
-    B:
-      trash_type: "metal"
-      points_awarded: 15
-      polygon: [[0.78, 1.05], [1.22, 1.05], [1.22, 1.45], [0.78, 1.45]]
-    C:
-      trash_type: "hazardous"
-      points_awarded: 20
-      polygon: [[1.45, 1.05], [1.90, 1.05], [1.90, 1.45], [1.45, 1.45]]
+    A_top:
+      label: "A"
+      multiplier: 1
+      polygon: [[1.46, 0.58], [1.78, 0.58], [1.78, 0.84], [1.46, 0.84]]   # 32 x 26 cm
+    A_bot:
+      label: "A"
+      multiplier: 1
+      polygon: [[1.46, 0.06], [1.78, 0.06], [1.78, 0.38], [1.46, 0.38]]   # 32 x 32 cm
+    B_bot:
+      label: "B"
+      multiplier: 2
+      polygon: [[1.51, 0.11], [1.73, 0.11], [1.73, 0.33], [1.51, 0.33]]   # 22 x 22 cm
+    C_bot:
+      label: "C"
+      multiplier: 3
+      polygon: [[1.55, 0.15], [1.69, 0.15], [1.69, 0.29], [1.55, 0.29]]   # 14 x 14 cm
+
+trash_types:
+  plastic:
+    base_points: 1
+  net:
+    base_points: 2
+  bonus:
+    base_points: 4   # 第五台车(洋流扰动机)推动的高奖励方块
 
 cars:
-  # 5 台同固件 ESP32 SparkBot；填入实际 MAC 地址后可免刷机自动绑定固定 ID
+  # 默认 2 真人(A1, A2) + 2 AI(A3 稳健, A4 冒险) + 第 5 台洋流扰动车(A5)
   A1:
     role: "player"
     marker_id: 1
@@ -49,21 +86,19 @@ cars:
     marker_id: 2
     mac: ""
   A3:
-    role: "player"
+    role: "ai_safe"
     marker_id: 3
     mac: ""
   A4:
-    role: "player"
+    role: "ai_risky"
     marker_id: 4
     mac: ""
   A5:
-    role: "ai_bot"
+    role: "ai_current"
     marker_id: 5
     mac: ""
 
 arms:
-  # hub: 机械臂端主动连入 ws://192.168.1.221:8765/ws/arm (默认推荐)
-  # client: 如机械臂端自建 WS Server，可填入 endpoint_uri 让 RDK 主动去连
   mode: "hub"
   endpoints:
     piper_x: ""
@@ -74,7 +109,20 @@ dog:
   default_volume: 95
   allow_locomotion: true
 
+penalty:
+  car_size_m: 0.07
+  area_threshold: 0.30
+  debounce_s: 0.20
+  penalty_duration_s: 3.0
+  recovery_speed_cap: 0.50
+  exit_confirm_s: 0.50
+
 game:
+  duration_s: 100.0
+  score_settle_s: 1.5
+  spawn_40s_at_elapsed: 40.0
+  spawn_70s_at_elapsed: 70.0
+  min_trash_for_70s_refill: 3
   loop_hz: 15.0
   state_broadcast_hz: 8.0
   player_cmd_timeout_s: 0.8

@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Awaitable, Callable
 
 import websockets
 from websockets.asyncio.server import ServerConnection
@@ -52,12 +52,14 @@ class HubWsServer:
         arm_bridge: ArmBridge,
         dog_bridge: DogBridge | None = None,
         state_provider: Callable[[str | None], dict[str, Any]] | None = None,
+        match_command_handler: Callable[[dict[str, Any]], Awaitable[dict[str, Any] | None]] | None = None,
     ) -> None:
         self._config = config
         self._fleet = fleet
         self._arm_bridge = arm_bridge
         self._dog_bridge = dog_bridge or DogBridge(config)
         self._state_provider = state_provider
+        self._match_command_handler = match_command_handler
         self._app_sessions: dict[int, AppClientSession] = {}
         self._ws_server: Any = None
         self._udp_transport: asyncio.DatagramTransport | None = None
@@ -211,6 +213,14 @@ class HubWsServer:
                 text=str(raw.get("text", "")),
                 volume=raw.get("volume"),
             )
+            return
+
+        if msg_type in ("match_start", "match_pause", "match_resume", "match_reset", "set_car_role"):
+            if self._match_command_handler is not None:
+                reply = await self._match_command_handler(raw)
+                if reply is not None:
+                    await session.ws.send(json.dumps(reply))
+                await self.broadcast_app_state()
             return
 
         target_car = str(raw.get("car_id") or session.bound_car_id or "").strip().upper()

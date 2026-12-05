@@ -167,12 +167,22 @@ class MockArenaBackend:
         self._paste_marker(canvas, 12, w - margin, margin, 48)
         self._paste_marker(canvas, 13, margin, margin, 48)
 
-        # Synthetic cars A1..A5
+        # Synthetic cars A1..A5 + plastic/net/bonus trash items
         t = time.monotonic() - self._t0
         for idx in range(5):
-            cx = int(w * (0.2 + 0.15 * idx) + 30 * math.sin(t + idx))
-            cy = int(h * 0.55 + 25 * math.cos(t * 0.8 + idx))
-            self._paste_marker(canvas, idx + 1, cx, cy, 40)
+            cx = int(w * (0.14 + 0.16 * idx) + 25 * math.sin(t * 0.7 + idx))
+            cy = int(h * (0.30 + 0.12 * (idx % 3)) + 20 * math.cos(t * 0.6 + idx))
+            self._paste_marker(canvas, idx + 1, cx, cy, 38)
+
+        # Draw sample blue plastic (1pt), yellow net (2pt), purple bonus (4pt) circles away from car markers
+        samples = [
+            ((230, 120, 20), (int(w * 0.25), int(h * 0.20))),
+            ((230, 120, 20), (int(w * 0.42), int(h * 0.72))),
+            ((20, 210, 220), (int(w * 0.68), int(h * 0.16))),
+            ((210, 40, 200), (int(w * 0.74), int(h * 0.58))),
+        ]
+        for bgr, pos in samples:
+            cv2.circle(canvas, pos, 12, bgr, -1)
 
         return FramePacket(
             color_bgr=canvas,

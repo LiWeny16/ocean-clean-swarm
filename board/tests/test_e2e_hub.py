@@ -12,6 +12,7 @@ from ocean_board.hub.dog_bridge import DogBridge
 from ocean_board.hub.fleet_manager import FleetManager
 from ocean_board.hub.ws_server import HubWsServer
 from ocean_board.vision.camera import MockArenaBackend
+from ocean_board.web.dashboard import DashboardServer
 
 
 async def test_full_hub_ws_roundtrip() -> None:
@@ -19,6 +20,7 @@ async def test_full_hub_ws_roundtrip() -> None:
     cfg.network.ws_host = "127.0.0.1"
     cfg.network.ws_port = 18765
     cfg.network.udp_discover_port = 18766
+    cfg.network.web_port = 18080
 
     cam = MockArenaBackend(cfg.camera)
     cam.start()
@@ -26,8 +28,17 @@ async def test_full_hub_ws_roundtrip() -> None:
     arm_bridge = ArmBridge(cfg)
     dog_bridge = DogBridge(cfg)
     engine = GameEngine(cfg, cam, fleet, arm_bridge, dog_bridge=dog_bridge)
-    hub = HubWsServer(cfg, fleet, arm_bridge, dog_bridge=dog_bridge, state_provider=engine.build_arena_state)
+    hub = HubWsServer(
+        cfg,
+        fleet,
+        arm_bridge,
+        dog_bridge=dog_bridge,
+        state_provider=engine.build_arena_state,
+        match_command_handler=engine.handle_match_command,
+    )
+    dashboard = DashboardServer(cfg, engine.build_arena_state)
     await hub.start()
+    await dashboard.start()
 
     try:
         base = "ws://127.0.0.1:18765"
@@ -39,7 +50,8 @@ async def test_full_hub_ws_roundtrip() -> None:
             await dog_ws.send(json.dumps({"type": "dog_register", "dog_id": "vbot", "loco_action": "RL_TROT"}))
             dog_ack = json.loads(await asyncio.wait_for(dog_ws.recv(), timeout=2.0))
             assert dog_ack["ok"] is True
-            # 1. Car sends telemetry
+
+            # 1. Car sends telemetry -> auto assigned A1
             await car_ws.send(
                 json.dumps(
                     {
@@ -65,52 +77,56 @@ async def test_full_hub_ws_roundtrip() -> None:
             forwarded = json.loads(await asyncio.wait_for(car_ws.recv(), timeout=2.0))
             assert forwarded == {"type": "move", "x": 0.25, "y": 0.6}
 
-            # 3. Arm registers and handles sort_trash task
+            # 3. Arm registers and handles match_start spawn_trash commands
             await arm_ws.send(json.dumps({"type": "arm_register", "arms": ["piper_x", "a03"]}))
             reg_ack = json.loads(await asyncio.wait_for(arm_ws.recv(), timeout=2.0))
             assert reg_ack["ok"] is True
 
-            task_coro = asyncio.create_task(engine.trigger_arm_sort("piper_x", "plastic", "A"))
-            cmd = json.loads(await asyncio.wait_for(arm_ws.recv(), timeout=2.0))
-            assert cmd["type"] == "arm_command"
-            assert cmd["arm_id"] == "piper_x"
+            async def _auto_fulfill_spawns() -> list[str]:
+                actions: list[str] = []
+                for _ in range(6):
+                    cmd = json.loads(await asyncio.wait_for(arm_ws.recv(), timeout=3.0))
+                    assert cmd["type"] == "arm_command"
+                    assert cmd["action"] == "spawn_trash"
+                    actions.append(cmd["params"]["trash_type"])
+                    await arm_ws.send(
+                        json.dumps({"type": "arm_ack", "task_id": cmd["task_id"], "arm_id": "piper_x", "accepted": True})
+                    )
+                    await arm_ws.send(
+                        json.dumps(
+                            {
+                                "type": "arm_result",
+                                "task_id": cmd["task_id"],
+                                "arm_id": "piper_x",
+                                "status": "succeeded",
+                                "duration_s": 0.05,
+                            }
+                        )
+                    )
+                return actions
 
-            await arm_ws.send(
-                json.dumps(
-                    {
-                        "type": "arm_ack",
-                        "task_id": cmd["task_id"],
-                        "arm_id": "piper_x",
-                        "accepted": True,
-                    }
-                )
-            )
-            await arm_ws.send(
-                json.dumps(
-                    {
-                        "type": "arm_result",
-                        "task_id": cmd["task_id"],
-                        "arm_id": "piper_x",
-                        "status": "succeeded",
-                        "duration_s": 0.1,
-                    }
-                )
-            )
-            await asyncio.wait_for(task_coro, timeout=2.0)
-            assert engine.scores["A"] == 10
-            assert engine.scores["total"] == 10
+            arm_task = asyncio.create_task(_auto_fulfill_spawns())
+            await app_ws.send(json.dumps({"type": "match_start", "mode": "2p2ai"}))
+            spawned_types = await asyncio.wait_for(arm_task, timeout=4.0)
+            assert spawned_types.count("plastic") == 4
+            assert spawned_types.count("net") == 2
 
-            # 4. Dog receives scored reaction and penalty taunt
-            dog_scored = json.loads(await asyncio.wait_for(dog_ws.recv(), timeout=2.0))
-            assert dog_scored["type"] == "dog_react"
-            assert dog_scored["event"] == "scored"
-            assert dog_scored["volume"] == 95
+            ack = json.loads(await asyncio.wait_for(app_ws.recv(), timeout=2.0))
+            assert ack["type"] == "match_ack"
+            assert ack["match_state"] == "running"
 
-            await engine.apply_penalty("A", points=5, taunt=True)
-            assert engine.scores["A"] == 5
-            dog_taunt = json.loads(await asyncio.wait_for(dog_ws.recv(), timeout=2.0))
-            assert dog_taunt["event"] == "taunt"
-            assert "你行不行" in dog_taunt["text"]
+            dog_welcome = json.loads(await asyncio.wait_for(dog_ws.recv(), timeout=2.0))
+            assert dog_welcome["event"] == "welcome"
+
+            # 4. Check HTTP Referee Dashboard endpoint
+            reader, writer = await asyncio.open_connection("127.0.0.1", 18080)
+            writer.write(b"GET /api/state HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            await writer.drain()
+            raw_http = await asyncio.wait_for(reader.read(4096), timeout=2.0)
+            writer.close()
+            assert b"200 OK" in raw_http
+            assert b"\"match_state\": \"running\"" in raw_http
     finally:
+        await dashboard.stop()
         await hub.stop()
         cam.stop()

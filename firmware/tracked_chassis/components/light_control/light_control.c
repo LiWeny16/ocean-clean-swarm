@@ -103,6 +103,20 @@ static const blink_step_t light_sleep_blink[] = {
     {LED_BLINK_LOOP, 0, 0},
 };
 
+/* 2Hz Red Flash (250ms ON / 250ms OFF) for Whirlpool/Buoy Penalty */
+static const blink_step_t penalty_red_2hz_blink[] = {
+    {LED_BLINK_HSV, SET_IHSV(MAX_INDEX, 0, 255, 220), 250},
+    {LED_BLINK_BRIGHTNESS, INSERT_INDEX(MAX_INDEX, LED_STATE_OFF), 250},
+    {LED_BLINK_LOOP, 0, 0},
+};
+
+/* 1Hz White Flash (500ms ON / 500ms OFF) for Recovery 50% speed state */
+static const blink_step_t recovery_white_1hz_blink[] = {
+    {LED_BLINK_HSV, SET_IHSV(MAX_INDEX, 0, 0, 200), 500},
+    {LED_BLINK_BRIGHTNESS, INSERT_INDEX(MAX_INDEX, LED_STATE_OFF), 500},
+    {LED_BLINK_LOOP, 0, 0},
+};
+
 blink_step_t const *led_mode[] = {
     [LIGHT_MODE_CHARGING_BREATH] = charging_blink,
     [LIGHT_MODE_POWER_LOW] = battery_power_low_blink,
@@ -113,6 +127,8 @@ blink_step_t const *led_mode[] = {
     [LIGHT_MODE_FLOWING] = flowing_blink,
     [LIGHT_MODE_SHOW] = custom_light_show,
     [LIGHT_MODE_SLEEP] = light_sleep_blink,
+    [LIGHT_MODE_PENALTY_RED] = penalty_red_2hz_blink,
+    [LIGHT_MODE_RECOVERY_WHITE] = recovery_white_1hz_blink,
     [LIGHT_MODE_MAX] = NULL,
 };
 
@@ -152,5 +168,8 @@ void rgb_ws2812_init(void)
 
 void rgb_ws2812_mode_set(light_mode_t mode)
 {
+    if (mode >= LIGHT_MODE_MAX) {
+        return;
+    }
     led_indicator_preempt_start(led_handle, mode);
 }

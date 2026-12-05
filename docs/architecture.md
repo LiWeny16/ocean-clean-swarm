@@ -32,9 +32,12 @@
 2. **5 台小车固件完全一致**：不需要为每台小车单独编译 5 份固件。RDK 启动后读取 `board/config/arena.yaml` 的 MAC 映射表（或小车 NVS 中的 `car_id`），自动把接入的 5 台设备识别为 `A1`–`A5`。
 3. **机械臂队友零耦合并发开发**：机械臂队友只关注 `arm_sdk/` 和 `docs/protocols/ws-protocol.md`。开发期双方各自用内置 Mock 就能跑通逻辑；现场联调只需连上同一个 `ws://192.168.1.221:8765/ws/arm`（也兼容 RDK 主动连机械臂 WS Server 的适配器模式）。
 
-## 3. 场地与游戏状态机
+| `/ws/app` -> 裁判/App | 接收实时 `arena_state`、倒计时、`leaderboard` 与 `penalty_state`，并下发 `match_start`/`pause`/`reset` |
 
-1. **A / B / C 三个分类回收区**：在 `board/config/arena.yaml` 中配置世界坐标多边形（单位：米），可通过场地四角标定 ArUco 码自动完成图像像素到世界平面的单应性映射（Homography）。
-2. **玩家车 (`A1`–`A4`)**：由各自绑定的 Android App 控制移动，将海洋垃圾推入对应区域。
-3. **AI Bot 车 (`A5`)**：由 `board/src/ocean_board/game/ai_bot.py` 基于顶置视觉闭环控制（比例转向 + 前进推运），也可在比赛中途由裁判/主控暂停或接管。
-4. **机械臂联动**：当垃圾进入目标工位/回收区或满足分拣条件时，`GameEngine` 向 `/ws/arm` 发送带 `task_id` 的异步任务；在机械臂回复安全完成前，对进入工作区的小车执行安全互锁降速/停靠。
+## 3. 场地与《蓝色循环》状态机
+
+1. **180 × 90 cm SeaArena**：在 `board/config/arena.yaml` 中配置 `harbor_rect`、`4` 座固定岛礁（2D A* 栅格避障）、`whirlpool` 椭圆危险区、浮标边界，以及 `A_top` + 嵌套 `A_bot / B_bot / C_bot` 计分区（`locate_zone` 取最高倍率）。
+2. **竞技车辆 (`A1`–`A4`)**：默认 `2 真人 (A1, A2) + 2 AI (A3 稳健走上航道/A_top, A4 冒险抢网进 B/C)`，亦支持在裁判大屏切换 `3P+1AI` / `4P+0AI`。
+3. **洋流扰动车 (`A5`)**：由 `AIBotController` (`ai_current`) 持续沿着预设洋流路径推运 `bonus` 高奖励方块（4 分），在主航道制造动态扰动与高收益机会。
+4. **PiPER-X 投球与防撞**：在 `PREPARING` 及 `RUNNING` 的 `40s`/`70s` 节点由 `GameEngine` 采样安全落点后通过 `/ws/arm` 发送 `spawn_trash`，避开岛礁、漩涡、计分区与小车。
+5. **Web 裁判观赛大屏 (`:8080`)**：`DashboardServer` 提供零依赖实时大屏，支持 `http://192.168.1.221:8080` 实时观赛与裁判控制。

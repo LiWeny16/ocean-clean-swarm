@@ -47,6 +47,9 @@ class MainActivity : ComponentActivity() {
                 val hubRttMs by vm.hubRttMs.collectAsStateWithLifecycle()
                 val arenaScores by vm.arenaScores.collectAsStateWithLifecycle()
                 val arenaCars by vm.arenaCars.collectAsStateWithLifecycle()
+                val matchState by vm.matchState.collectAsStateWithLifecycle()
+                val matchRemainingS by vm.matchRemainingS.collectAsStateWithLifecycle()
+                val leaderboard by vm.leaderboard.collectAsStateWithLifecycle()
                 val serverStatus by vm.serverStatus.collectAsStateWithLifecycle()
                 val directConnected by vm.clientConnected.collectAsStateWithLifecycle()
                 val clientAddress by vm.clientAddress.collectAsStateWithLifecycle()
@@ -111,6 +114,9 @@ class MainActivity : ComponentActivity() {
                             hubMode = settings.hubMode,
                             hubConnected = hubConnected,
                             selectedCarId = settings.selectedCarId,
+                            matchState = matchState,
+                            matchRemainingS = matchRemainingS,
+                            leaderboard = leaderboard,
                             arenaScores = arenaScores,
                             arenaCars = arenaCars,
                             serverStatus = serverStatus,

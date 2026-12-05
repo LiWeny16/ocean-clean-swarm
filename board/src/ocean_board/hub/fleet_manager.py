@@ -5,12 +5,14 @@ import json
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
-from ocean_board.config import AppConfig
+from ocean_board.config import AppConfig, CarRole
 from ocean_board.protocol import CarPoseSnapshot, CarTelemetry, clamp_axis
 
 logger = logging.getLogger(__name__)
+
+PenaltyState = Literal["NORMAL", "PENALTY", "RECOVERY"]
 
 # Game state -> SparkBot LCD emotion & status presets
 GAME_EMOTION_PRESETS: dict[str, tuple[str, str, str]] = {
@@ -19,6 +21,8 @@ GAME_EMOTION_PRESETS: dict[str, tuple[str, str, str]] = {
     "playing": ("cool", "PLAYING", ""),
     "ai_cruising": ("thinking", "AI BOT", ""),
     "scored": ("laughing", "SCORED!", "success"),
+    "penalty": ("shocked", "PENALTY 3s", "vibration"),
+    "recovery": ("embarrassed", "RECOVERY 50%", ""),
     "arm_busy": ("surprised", "ARM BUSY", ""),
     "paused": ("sleepy", "PAUSED", ""),
     "estop": ("shocked", "E-STOP!", "vibration"),
@@ -29,7 +33,7 @@ GAME_EMOTION_PRESETS: dict[str, tuple[str, str, str]] = {
 @dataclass
 class CarSlot:
     car_id: str
-    role: str
+    role: CarRole
     marker_id: int
     configured_mac: str = ""
     ws: Any = None
@@ -42,13 +46,24 @@ class CarSlot:
     claimed_by: str = ""
     pose: CarPoseSnapshot = field(default_factory=CarPoseSnapshot)
 
+    # 《蓝色循环》 competition state per car
+    score: int = 0
+    plastic_count: int = 0
+    net_count: int = 0
+    bonus_count: int = 0
+    penalty_state: PenaltyState = "NORMAL"
+    penalty_until_ts: float = 0.0
+    danger_enter_ts: float | None = None
+    safe_exit_ts: float | None = None
+    speed_cap: float = 1.0
+
     @property
     def online(self) -> bool:
         return self.ws is not None and (time.monotonic() - self.last_seen_ts) < 5.0
 
 
 class FleetManager:
-    """Manages the 5 uniform-firmware ESP32 SparkBots (A1..A4 player, A5 AI bot)."""
+    """Manages the 5 uniform-firmware ESP32 SparkBots (A1..A4 competitive + A5 ocean current)."""
 
     def __init__(self, config: AppConfig) -> None:
         self._config = config
@@ -69,6 +84,28 @@ class FleetManager:
     def all_slots(self) -> dict[str, CarSlot]:
         return self._slots
 
+    def reset_match_stats(self) -> None:
+        for slot in self._slots.values():
+            slot.score = 0
+            slot.plastic_count = 0
+            slot.net_count = 0
+            slot.bonus_count = 0
+            slot.penalty_state = "NORMAL"
+            slot.penalty_until_ts = 0.0
+            slot.danger_enter_ts = None
+            slot.safe_exit_ts = None
+            slot.speed_cap = 1.0
+            slot.locked = False
+
+    def set_role(self, car_id: str, role: CarRole) -> bool:
+        slot = self._slots.get(car_id)
+        if not slot:
+            return False
+        slot.role = role
+        if role != "player":
+            slot.claimed_by = ""
+        return True
+
     def _resolve_car_id(self, tel: CarTelemetry) -> str | None:
         cid = tel.car_id.strip().upper()
         if cid in self._slots:
@@ -83,7 +120,6 @@ class FleetManager:
                 if slot.mac and slot.mac == mac:
                     return slot_id
 
-        # Auto-assign first unoccupied slot for rapid zero-config testing
         for slot_id, slot in self._slots.items():
             if not slot.online and not slot.configured_mac:
                 return slot_id
@@ -107,7 +143,6 @@ class FleetManager:
             self._ws_to_car[ws_key] = car_id
             logger.info("Car %s (%s) online from %s mac=%s", car_id, slot.role, tel.ip, tel.mac)
 
-            # Sync logical car_id to ESP32 NVS if unassigned or mismatched
             if tel.car_id.strip().upper() != car_id:
                 await self._send_json(ws, {"type": "set_car_id", "car_id": car_id})
 
@@ -138,17 +173,44 @@ class FleetManager:
         if locked:
             await self.send_stop(car_id)
 
+    async def apply_penalty_state(self, car_id: str, state: PenaltyState) -> None:
+        slot = self._slots.get(car_id)
+        if not slot:
+            return
+        slot.penalty_state = state
+        if state == "PENALTY":
+            slot.locked = True
+            slot.speed_cap = 0.0
+            await self.send_stop(car_id)
+            await self.send_command(car_id, {"type": "light", "mode": 9})  # 2Hz red flash
+            await self.send_game_event(car_id, "penalty", message="Whirlpool Penalty 3s!")
+        elif state == "RECOVERY":
+            slot.locked = False
+            slot.speed_cap = self._config.penalty.recovery_speed_cap
+            await self.send_command(car_id, {"type": "speed", "coeff": slot.speed_cap})
+            await self.send_command(car_id, {"type": "light", "mode": 10})  # 1Hz white flash
+            await self.send_game_event(car_id, "recovery", message="Exit Danger (50% Speed)")
+        else:
+            slot.locked = False
+            slot.speed_cap = 1.0
+            await self.send_command(car_id, {"type": "speed", "coeff": 1.0})
+            await self.send_command(car_id, {"type": "light", "mode": 2})  # Normal steady light
+            await self.send_game_event(car_id, "playing", message=f"{car_id} Normal")
+
     async def send_move(self, car_id: str, x: float, y: float, source: str = "player") -> bool:
         slot = self._slots.get(car_id)
         if not slot or slot.ws is None:
             return False
         if source == "player" and slot.role != "player":
             return False
-        if slot.locked:
+        if source != "player" and slot.role == "player":
+            return False
+        if slot.locked or slot.penalty_state == "PENALTY":
             await self.send_stop(car_id)
             return False
 
-        cx, cy = clamp_axis(x), clamp_axis(y)
+        scale = slot.speed_cap if slot.penalty_state == "RECOVERY" else 1.0
+        cx, cy = clamp_axis(x * scale), clamp_axis(y * scale)
         slot.last_motion = (cx, cy)
         slot.last_cmd_ts = time.monotonic()
         return await self._send_json(slot.ws, {"type": "move", "x": cx, "y": cy})
@@ -259,6 +321,12 @@ class FleetManager:
                 "charging": tel.charging if tel else False,
                 "rssi": tel.rssi if tel else 0,
                 "locked": slot.locked,
+                "penalty_state": slot.penalty_state,
+                "speed_cap": slot.speed_cap,
+                "score": slot.score,
+                "plastic_count": slot.plastic_count,
+                "net_count": slot.net_count,
+                "bonus_count": slot.bonus_count,
                 "claimed_by": slot.claimed_by,
                 "pose": slot.pose.model_dump(),
             }

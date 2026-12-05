@@ -160,15 +160,36 @@ object TankProtocol {
         val charging: Boolean = false,
         val rssi: Int = 0,
         val locked: Boolean = false,
+        @SerialName("penalty_state") val penaltyState: String = "NORMAL",
+        @SerialName("speed_cap") val speedCap: Float = 1.0f,
+        val score: Int = 0,
+        @SerialName("plastic_count") val plasticCount: Int = 0,
+        @SerialName("net_count") val netCount: Int = 0,
         val pose: ArenaCarPose = ArenaCarPose()
+    )
+
+    @Serializable
+    data class LeaderboardEntry(
+        @SerialName("car_id") val carId: String = "",
+        val role: String = "player",
+        val score: Int = 0,
+        val plastic: Int = 0,
+        val net: Int = 0,
+        val bonus: Int = 0,
+        @SerialName("total_items") val totalItems: Int = 0,
+        @SerialName("penalty_state") val penaltyState: String = "NORMAL",
+        val online: Boolean = false,
+        val rank: Int = 1
     )
 
     @Serializable
     data class ArenaState(
         val type: String = "arena_state",
         val ts: Double = 0.0,
-        @SerialName("match_state") val matchState: String = "running",
+        @SerialName("match_state") val matchState: String = "idle",
+        @SerialName("remaining_s") val remainingS: Float = 100f,
         val scores: ArenaScores = ArenaScores(),
+        val leaderboard: List<LeaderboardEntry> = emptyList(),
         @SerialName("bound_car") val boundCar: String? = null,
         val cars: Map<String, ArenaCarSnapshot> = emptyMap()
     ) : InboundMessage

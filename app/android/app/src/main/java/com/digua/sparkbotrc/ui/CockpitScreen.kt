@@ -63,6 +63,9 @@ fun CockpitScreen(
     hubMode: Boolean,
     hubConnected: Boolean,
     selectedCarId: String,
+    matchState: String,
+    matchRemainingS: Float,
+    leaderboard: List<TankProtocol.LeaderboardEntry>,
     arenaScores: TankProtocol.ArenaScores,
     arenaCars: Map<String, TankProtocol.ArenaCarSnapshot>,
     serverStatus: ServerStatus,
@@ -104,6 +107,9 @@ fun CockpitScreen(
                 hubMode = hubMode,
                 hubConnected = hubConnected,
                 selectedCarId = selectedCarId,
+                matchState = matchState,
+                matchRemainingS = matchRemainingS,
+                leaderboard = leaderboard,
                 arenaScores = arenaScores,
                 arenaCars = arenaCars,
                 serverStatus = serverStatus,
@@ -167,6 +173,9 @@ private fun TelemetryBar(
     hubMode: Boolean,
     hubConnected: Boolean,
     selectedCarId: String,
+    matchState: String,
+    matchRemainingS: Float,
+    leaderboard: List<TankProtocol.LeaderboardEntry>,
     arenaScores: TankProtocol.ArenaScores,
     arenaCars: Map<String, TankProtocol.ArenaCarSnapshot>,
     serverStatus: ServerStatus,
@@ -233,11 +242,32 @@ private fun TelemetryBar(
                             }
                         }
                     }
+                    val boundSnapshot = arenaCars[selectedCarId]
+                    val myEntry = leaderboard.firstOrNull { it.carId == selectedCarId }
+                    val myScore = myEntry?.score ?: boundSnapshot?.score ?: 0
+                    val rankSuffix = myEntry?.let { " · #${it.rank}" } ?: ""
                     StatusPill(
-                        label = "SCORE ${arenaScores.total}",
+                        label = "${matchState.uppercase()} ${String.format(Locale.US, "%.0fs", matchRemainingS)}",
+                        accentColor = if (matchState == "running") CockpitColors.Emerald else CockpitColors.PrimaryCyan,
+                        leadingDot = matchState == "running"
+                    )
+                    StatusPill(
+                        label = "$selectedCarId ${myScore}分$rankSuffix (总${arenaScores.total})",
                         accentColor = CockpitColors.PrimaryCyan,
                         leadingDot = false
                     )
+                    when (boundSnapshot?.penaltyState) {
+                        "PENALTY" -> StatusPill(
+                            label = "漩涡锁车 3s",
+                            accentColor = CockpitColors.Crimson,
+                            leadingDot = true
+                        )
+                        "RECOVERY" -> StatusPill(
+                            label = "低速脱困 50%",
+                            accentColor = CockpitColors.Amber,
+                            leadingDot = true
+                        )
+                    }
                 }
 
                 val activeTelemetry = if (clientConnected) telemetry else null
