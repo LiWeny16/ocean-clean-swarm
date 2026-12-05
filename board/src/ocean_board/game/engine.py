@@ -8,6 +8,7 @@ from typing import Any
 from ocean_board.config import AppConfig
 from ocean_board.game.ai_bot import AIBotController
 from ocean_board.hub.arm_bridge import ArmBridge
+from ocean_board.hub.dog_bridge import DogBridge
 from ocean_board.hub.fleet_manager import FleetManager
 from ocean_board.hub.ws_server import HubWsServer
 from ocean_board.vision.camera import CameraBackend
@@ -18,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 
 class GameEngine:
-    """Coordinates overhead vision, 5-car fleet, A5 AI bot, dual arms, and ABC scoring."""
+    """Coordinates overhead vision, 5-car fleet, A5 AI bot, dual arms, robot dog, and ABC scoring."""
 
     def __init__(
         self,
@@ -26,11 +27,13 @@ class GameEngine:
         camera: CameraBackend,
         fleet: FleetManager,
         arm_bridge: ArmBridge,
+        dog_bridge: DogBridge | None = None,
     ) -> None:
         self._config = config
         self._camera = camera
         self._fleet = fleet
         self._arm_bridge = arm_bridge
+        self._dog_bridge = dog_bridge or DogBridge(config)
         self._tracker = MarkerTracker(config)
         self._detector = FieldDetector(config)
         self._ai_bot = AIBotController(config, car_id="A5")
@@ -48,8 +51,14 @@ class GameEngine:
             "bound_car": bound_car,
             "cars": self._fleet.snapshot(),
             "arms": self._arm_bridge.snapshot(),
+            "dog": self._dog_bridge.snapshot(),
             "trash_count": len(self._latest_trash),
         }
+
+    async def apply_penalty(self, zone: str, points: int = 5, taunt: bool = True) -> None:
+        self.scores[zone] = max(0, self.scores.get(zone, 0) - points)
+        self.scores["total"] = sum(self.scores[z] for z in ("A", "B", "C"))
+        await self._dog_bridge.react("taunt" if taunt else "sad")
 
     async def trigger_arm_sort(self, arm_id: str, trash_type: str, target_zone: str) -> None:
         res = await self._arm_bridge.dispatch_task(
@@ -63,6 +72,9 @@ class GameEngine:
             self.scores[target_zone] = self.scores.get(target_zone, 0) + pts
             self.scores["total"] = sum(self.scores[z] for z in ("A", "B", "C"))
             logger.info("Zone %s +%d pts (total=%d)", target_zone, pts, self.scores["total"])
+            await self._dog_bridge.react("scored", text=f"太棒了！{target_zone}区加{pts}分！")
+        elif res.status == "failed":
+            await self._dog_bridge.react("sad")
 
     async def run(self, hub: HubWsServer, stop_event: asyncio.Event) -> None:
         loop_dt = 1.0 / max(1.0, self._config.game.loop_hz)

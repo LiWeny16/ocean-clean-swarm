@@ -81,6 +81,7 @@ fun CockpitScreen(
     onSelectLightMode: (Int) -> Unit,
     onShakeClick: () -> Unit,
     onGameEventClick: (String, String) -> Unit,
+    onDogReactClick: (String) -> Unit,
     onDanceClick: () -> Unit,
     onEmergencyStop: () -> Unit,
     onRetryServer: () -> Unit,
@@ -143,6 +144,7 @@ fun CockpitScreen(
                     onSelectLightMode = onSelectLightMode,
                     onShakeClick = onShakeClick,
                     onGameEventClick = onGameEventClick,
+                    onDogReactClick = onDogReactClick,
                     onDanceClick = onDanceClick,
                     onEmergencyStop = onEmergencyStop
                 )
@@ -502,6 +504,7 @@ private fun CenterConsolePanel(
     onSelectLightMode: (Int) -> Unit,
     onShakeClick: () -> Unit,
     onGameEventClick: (String, String) -> Unit,
+    onDogReactClick: (String) -> Unit,
     onDanceClick: () -> Unit,
     onEmergencyStop: () -> Unit
 ) {
@@ -665,6 +668,21 @@ private fun CenterConsolePanel(
                                     text = label,
                                     fontSize = 10.sp,
                                     color = CockpitColors.TextPrimary,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        listOf("cheer" to "🐶夸奖", "taunt" to "🐶嘲讽", "sad" to "🐶伤心").forEach { (ev, label) ->
+                            Surface(
+                                onClick = { onDogReactClick(ev) },
+                                shape = RoundedCornerShape(6.dp),
+                                color = CockpitColors.SurfaceElevated,
+                                border = BorderStroke(1.dp, CockpitColors.PrimaryCyan.copy(alpha = 0.55f))
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 10.sp,
+                                    color = CockpitColors.PrimaryCyan,
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                 )
                             }

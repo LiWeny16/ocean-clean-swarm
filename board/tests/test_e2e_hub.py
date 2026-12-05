@@ -8,6 +8,7 @@ import websockets
 from ocean_board.config import load_config
 from ocean_board.game.engine import GameEngine
 from ocean_board.hub.arm_bridge import ArmBridge
+from ocean_board.hub.dog_bridge import DogBridge
 from ocean_board.hub.fleet_manager import FleetManager
 from ocean_board.hub.ws_server import HubWsServer
 from ocean_board.vision.camera import MockArenaBackend
@@ -23,15 +24,21 @@ async def test_full_hub_ws_roundtrip() -> None:
     cam.start()
     fleet = FleetManager(cfg)
     arm_bridge = ArmBridge(cfg)
-    engine = GameEngine(cfg, cam, fleet, arm_bridge)
-    hub = HubWsServer(cfg, fleet, arm_bridge, state_provider=engine.build_arena_state)
+    dog_bridge = DogBridge(cfg)
+    engine = GameEngine(cfg, cam, fleet, arm_bridge, dog_bridge=dog_bridge)
+    hub = HubWsServer(cfg, fleet, arm_bridge, dog_bridge=dog_bridge, state_provider=engine.build_arena_state)
     await hub.start()
 
     try:
         base = "ws://127.0.0.1:18765"
         async with websockets.connect(f"{base}/ws/car") as car_ws, websockets.connect(
             f"{base}/ws/app"
-        ) as app_ws, websockets.connect(f"{base}/ws/arm") as arm_ws:
+        ) as app_ws, websockets.connect(f"{base}/ws/arm") as arm_ws, websockets.connect(
+            f"{base}/ws/dog"
+        ) as dog_ws:
+            await dog_ws.send(json.dumps({"type": "dog_register", "dog_id": "vbot", "loco_action": "RL_TROT"}))
+            dog_ack = json.loads(await asyncio.wait_for(dog_ws.recv(), timeout=2.0))
+            assert dog_ack["ok"] is True
             # 1. Car sends telemetry
             await car_ws.send(
                 json.dumps(
@@ -92,6 +99,18 @@ async def test_full_hub_ws_roundtrip() -> None:
             await asyncio.wait_for(task_coro, timeout=2.0)
             assert engine.scores["A"] == 10
             assert engine.scores["total"] == 10
+
+            # 4. Dog receives scored reaction and penalty taunt
+            dog_scored = json.loads(await asyncio.wait_for(dog_ws.recv(), timeout=2.0))
+            assert dog_scored["type"] == "dog_react"
+            assert dog_scored["event"] == "scored"
+            assert dog_scored["volume"] == 95
+
+            await engine.apply_penalty("A", points=5, taunt=True)
+            assert engine.scores["A"] == 5
+            dog_taunt = json.loads(await asyncio.wait_for(dog_ws.recv(), timeout=2.0))
+            assert dog_taunt["event"] == "taunt"
+            assert "你行不行" in dog_taunt["text"]
     finally:
         await hub.stop()
         cam.stop()

@@ -266,6 +266,12 @@ class HubWsClient {
         return sendRaw("""{"type":"game_event","car_id":"$desiredCarId","event":"$safeEv","message":"$safeMsg"}""")
     }
 
+    fun sendDogReact(event: String, text: String = "", volume: Int = 95): Boolean {
+        val safeEv = event.replace("\"", "")
+        val safeText = text.replace("\"", "")
+        return sendRaw("""{"type":"dog_react","event":"$safeEv","text":"$safeText","volume":$volume}""")
+    }
+
     fun sendLight(mode: Int): Boolean {
         val m = mode.coerceIn(2, 8)
         return sendRaw("""{"type":"light","car_id":"$desiredCarId","mode":$m}""")

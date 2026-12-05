@@ -8,9 +8,10 @@
 
 | 端点路径 | 接入角色 | 说明 |
 | --- | --- | --- |
-| `/ws` 或 `/ws/car` | 5 台 ESP32 SparkBot (`A1`–`A5`) | 保持与 v2.0.0 固件完全兼容并扩展 `car_id` / `set_car_id` |
+| `/ws` 或 `/ws/car` | 5 台 ESP32 SparkBot (`A1`–`A5`) | 保持与 v2.0.0 固件完全兼容并扩展 `car_id` / `set_car_id` / `shake` / `emotion` |
 | `/ws/app` | 4 台 Android 遥控 App | 选择绑定 `A1`–`A4` 后下发遥控指令，接收状态快照 |
 | `/ws/arm` | 机械臂服务（PiPER-X & 擎羽 A03） | 接收 RDK 主控异步任务，回报执行状态与结果 |
+| `/ws/dog` | Vbot 机器狗 (`192.168.1.116`) | 接收游戏进度联动事件，触发高音量中文语音、屏幕表情、灯效与头部/原地动作 |
 
 ---
 
@@ -193,3 +194,25 @@
 - **坐标约定**（当使用 `target_pose` 时）：
   - 默认采用场地世界坐标系：单位 **米 (`m`)**，原点在场地左下角标定码中心，`+X` 向右，`+Y` 向前，`+Z` 向上；角度单位 **度 (`deg`)**。
   - 若机械臂端使用各自基坐标系，请在 `arm_sdk` 适配器中完成 `world -> arm_base` 外参变换，保持主控协议统一。
+
+---
+
+## 四、机器狗反馈通道 (`/ws/dog` · Vbot `192.168.1.116`)
+
+- **机器狗上线注册 `dog_register`**：`{"type": "dog_register", "dog_id": "vbot", "loco_action": "RL_TROT"}`
+- **RDK 下发游戏进度反馈 `dog_react`**（同时支持从 `/ws/app` 触发测试）：
+```json
+{
+  "type": "dog_react",
+  "req_id": "dog-1234abcd",
+  "event": "taunt",
+  "emotion_mode": 43,
+  "led_rgb": [255, 130, 0],
+  "led_mode": 5,
+  "motion": "shake_head",
+  "text": "你行不行呀，不行让我来玩！",
+  "volume": 95,
+  "allow_locomotion": true
+}
+```
+  内置事件预设：`welcome`（欢迎）、`cheer` / `scored`（欢呼夸奖）、`victory`（全员胜利）、`sad` / `penalty`（伤心/扣分）、`taunt`（轻微嘲讽摇头）。

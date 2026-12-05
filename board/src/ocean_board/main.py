@@ -9,6 +9,7 @@ import sys
 from ocean_board.config import load_config
 from ocean_board.game.engine import GameEngine
 from ocean_board.hub.arm_bridge import ArmBridge
+from ocean_board.hub.dog_bridge import DogBridge
 from ocean_board.hub.fleet_manager import FleetManager
 from ocean_board.hub.ws_server import HubWsServer
 from ocean_board.vision.camera import create_camera
@@ -22,8 +23,9 @@ async def run_controller(config_path: str | None, camera_override: str | None) -
     camera = create_camera(cfg.camera)
     fleet = FleetManager(cfg)
     arm_bridge = ArmBridge(cfg)
-    engine = GameEngine(cfg, camera, fleet, arm_bridge)
-    hub = HubWsServer(cfg, fleet, arm_bridge, state_provider=engine.build_arena_state)
+    dog_bridge = DogBridge(cfg)
+    engine = GameEngine(cfg, camera, fleet, arm_bridge, dog_bridge=dog_bridge)
+    hub = HubWsServer(cfg, fleet, arm_bridge, dog_bridge=dog_bridge, state_provider=engine.build_arena_state)
 
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()

@@ -50,6 +50,12 @@ class ArmConfig(BaseModel):
     endpoints: dict[str, str] = Field(default_factory=lambda: {"piper_x": "", "a03": ""})
 
 
+class DogConfig(BaseModel):
+    host: str = "192.168.1.116"
+    default_volume: int = 95
+    allow_locomotion: bool = True
+
+
 class GameConfig(BaseModel):
     loop_hz: float = 15.0
     state_broadcast_hz: float = 8.0
@@ -62,6 +68,7 @@ class AppConfig(BaseModel):
     arena: ArenaConfig = Field(default_factory=ArenaConfig)
     cars: dict[str, CarDefinition] = Field(default_factory=dict)
     arms: ArmConfig = Field(default_factory=ArmConfig)
+    dog: DogConfig = Field(default_factory=DogConfig)
     game: GameConfig = Field(default_factory=GameConfig)
 
 

@@ -17,8 +17,9 @@
 ocean-clean-swarm/
 ├── board/                  # 【唯一主控端】地瓜 RDK S100 (192.168.1.221) Python (uv) 工程
 ├── arm_sdk/                # 【机械臂队友开发】独立 Python (uv) WebSocket 客户端/服务端骨架与 Mock
+├── dog_sdk/                # 【机器狗反馈端】Vbot (192.168.1.116) ROS2 + WebSocket 语音/表情/动作桥接
 ├── app/                    # 【App 上位机】Android Kotlin Jetpack Compose 遥控端 (绑定 A1~A4)
-├── firmware/               # 【ESP32 固件】5 台小车统一固件 (sparkbot_head v2.0.0 + tracked_chassis)
+├── firmware/               # 【ESP32 固件】5 台小车纯本地化统一固件 (sparkbot_head + tracked_chassis)
 ├── docs/                   # 系统架构与 WebSocket 通信协议、顶置二维码说明
 └── assets/                 # 机械结构件 (CAD) 等公共资产
 ```
@@ -33,7 +34,8 @@ ocean-clean-swarm/
 | **主控 IP / SSH** | `192.168.1.221` (`root` / `root`) | Ubuntu 22.04 aarch64，Python 3.10 + `uv` |
 | **无线网络 (2.4G)** | SSID: `OpenNet-2.4G` / 密码: `454888395` | ESP32 小车与 Android 手机统一接入 |
 | **OpenWrt 网关** | `192.168.1.1` | 全场设备位于同一 `192.168.1.0/24` 网段 |
-| **核心 WS Hub** | `ws://192.168.1.221:8765` | 统一承载小车 `/ws/car`、App `/ws/app`、机械臂 `/ws/arm` |
+| **Vbot 机器狗** | `192.168.1.116` (`vbot` / `vbot`) | 固定 IP，通过 `/ws/dog` 播报游戏情绪语音与动作 |
+| **核心 WS Hub** | `ws://192.168.1.221:8765` | 统一承载 `/ws/car`、`/ws/app`、`/ws/arm`、`/ws/dog` |
 | **UDP 辅助发现** | `0.0.0.0:8766` | 响应 `SPARKBOT_DISCOVER` 返回 `ws_port: 8765` |
 
 ## 各模块快速开始

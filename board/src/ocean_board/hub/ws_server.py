@@ -12,6 +12,7 @@ from websockets.exceptions import ConnectionClosed
 
 from ocean_board.config import AppConfig
 from ocean_board.hub.arm_bridge import ArmBridge
+from ocean_board.hub.dog_bridge import DogBridge
 from ocean_board.hub.fleet_manager import FleetManager
 
 logger = logging.getLogger(__name__)
@@ -49,11 +50,13 @@ class HubWsServer:
         config: AppConfig,
         fleet: FleetManager,
         arm_bridge: ArmBridge,
+        dog_bridge: DogBridge | None = None,
         state_provider: Callable[[str | None], dict[str, Any]] | None = None,
     ) -> None:
         self._config = config
         self._fleet = fleet
         self._arm_bridge = arm_bridge
+        self._dog_bridge = dog_bridge or DogBridge(config)
         self._state_provider = state_provider
         self._app_sessions: dict[int, AppClientSession] = {}
         self._ws_server: Any = None
@@ -110,6 +113,8 @@ class HubWsServer:
             await self._serve_app(ws)
         elif path == "/ws/arm":
             await self._serve_arm(ws)
+        elif path == "/ws/dog":
+            await self._serve_dog(ws)
         else:
             logger.warning("Unknown WebSocket path %s; closing", path)
             await ws.close(code=1008, reason=f"Unknown path {path}")
@@ -200,6 +205,14 @@ class HubWsServer:
             await session.ws.send(json.dumps({"type": "pong", "ts": raw.get("ts", 0)}))
             return
 
+        if msg_type == "dog_react":
+            await self._dog_bridge.react(
+                event=str(raw.get("event", "cheer")),
+                text=str(raw.get("text", "")),
+                volume=raw.get("volume"),
+            )
+            return
+
         target_car = str(raw.get("car_id") or session.bound_car_id or "").strip().upper()
         if not target_car:
             return
@@ -259,3 +272,19 @@ class HubWsServer:
             pass
         finally:
             self._arm_bridge.on_arm_disconnected(ws)
+
+    async def _serve_dog(self, ws: ServerConnection) -> None:
+        logger.info("Robot Dog connected from %s", ws.remote_address)
+        try:
+            async for message in ws:
+                if not isinstance(message, str):
+                    continue
+                try:
+                    raw = json.loads(message)
+                except json.JSONDecodeError:
+                    continue
+                await self._dog_bridge.handle_message(ws, raw)
+        except ConnectionClosed:
+            pass
+        finally:
+            self._dog_bridge.on_disconnected(ws)

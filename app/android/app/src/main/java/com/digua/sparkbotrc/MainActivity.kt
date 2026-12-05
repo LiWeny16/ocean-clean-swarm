@@ -129,6 +129,7 @@ class MainActivity : ComponentActivity() {
                             onSelectLightMode = vm::selectLightMode,
                             onShakeClick = vm::triggerShake,
                             onGameEventClick = vm::triggerGameEvent,
+                            onDogReactClick = { ev -> vm.triggerDogReact(ev) },
                             onDanceClick = vm::triggerDance,
                             onEmergencyStop = vm::emergencyStop,
                             onRetryServer = vm::retryServer,

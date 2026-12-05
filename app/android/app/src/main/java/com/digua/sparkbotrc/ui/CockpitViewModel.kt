@@ -453,6 +453,19 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun triggerDogReact(event: String, text: String = "") {
+        viewModelScope.launch(wsTxDispatcher) {
+            val sent = if (settings.value.hubMode) {
+                hubClient.sendDogReact(event, text)
+            } else {
+                false
+            }
+            if (!sent) {
+                _notice.value = ActionNotice("未连接 RDK 主控，机器狗反馈未发送", isError = true)
+            }
+        }
+    }
+
     fun selectLightMode(mode: Int) {
         val clamped = mode.coerceIn(2, 8)
         lastLightSelectAtMs = System.currentTimeMillis()
