@@ -149,7 +149,8 @@ class TankProtocolTest {
               "leaderboard": [{"car_id": "A1", "role": "player", "score": 12, "foam": 1, "bottle_cap": 1, "fishing_net": 1, "rank": 1}],
               "bound_car": "A1",
               "cars": {
-                "A1": {"role": "player", "online": true, "score": 6, "penalty_state": "PENALTY", "speed_cap": 0.0, "foam_count": 1, "bottle_cap_count": 1, "fishing_net_count": 1, "penalty_remaining_s": 2.2}
+                "A1": {"role": "player", "control_mode": "human", "joinable": false, "claimed_by": "phone-1", "online": true, "score": 6, "penalty_state": "PENALTY", "speed_cap": 0.0, "foam_count": 1, "bottle_cap_count": 1, "fishing_net_count": 1, "penalty_remaining_s": 2.2},
+                "A3": {"role": "ai_safe", "control_mode": "ai", "joinable": true, "online": true}
               }
             }
         """.trimIndent()
@@ -158,6 +159,10 @@ class TankProtocolTest {
         assertEquals(82.5f, msg.remainingS)
         assertEquals(12, msg.scores.total)
         assertEquals("PENALTY", msg.cars["A1"]?.penaltyState)
+        assertEquals("phone-1", msg.cars["A1"]?.claimedBy)
+        assertEquals(false, msg.cars["A1"]?.canJoin)
+        assertEquals(true, msg.cars["A3"]?.canJoin)
+        assertEquals(true, msg.cars["A3"]?.aiDriven)
         assertEquals(1, msg.leaderboard.first().rank)
         assertEquals(2, msg.protocolVersion)
         assertEquals(1, msg.cars["A1"]?.foamCount)

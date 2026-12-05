@@ -62,6 +62,7 @@ dog:
   allow_locomotion: true
 
 game:
+  default_mode: "open"
   duration_s: 100.0
   initial_per_type: 2
   refill_per_type: 1

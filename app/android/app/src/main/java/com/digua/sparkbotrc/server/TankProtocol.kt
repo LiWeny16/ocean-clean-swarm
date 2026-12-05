@@ -168,8 +168,13 @@ object TankProtocol {
         @SerialName("fishing_net_count") val fishingNetCount: Int = 0,
         @SerialName("penalty_remaining_s") val penaltyRemainingS: Float = 0f,
         @SerialName("claimed_by") val claimedBy: String = "",
+        @SerialName("control_mode") val controlMode: String? = null,
+        val joinable: Boolean? = null,
         val pose: ArenaCarPose = ArenaCarPose()
-    )
+    ) {
+        val canJoin: Boolean get() = joinable ?: (role == "player" && claimedBy.isBlank())
+        val aiDriven: Boolean get() = controlMode == "ai" || (controlMode == null && role != "player")
+    }
 
     @Serializable
     data class LeaderboardEntry(

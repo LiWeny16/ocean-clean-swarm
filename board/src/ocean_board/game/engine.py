@@ -90,6 +90,9 @@ class GameEngine:
         task.add_done_callback(done)
 
     def configure_mode(self, mode: str) -> None:
+        if mode == "open":
+            self._fleet.set_open_play(True)
+            return
         presets: dict[str, list[CarRole]] = {
             "2p2ai": ["player", "player", "ai_safe", "ai_risky"],
             "3p1ai": ["player", "player", "player", "ai_risky"],
@@ -97,6 +100,7 @@ class GameEngine:
         }
         if mode not in presets:
             raise ValueError("Unknown four-car match mode")
+        self._fleet.set_open_play(False)
         for cid, role in zip(self._config.cars, presets[mode]):
             self._fleet.set_role(cid, role)
 
@@ -192,7 +196,7 @@ class GameEngine:
         cmd = str(raw.get("type", ""))
         try:
             if cmd == "match_start":
-                await self.start_match(str(raw.get("mode", "2p2ai")))
+                await self.start_match(str(raw.get("mode", self._config.game.default_mode)))
             elif cmd in ("match_pause", "estop_all"):
                 await self.pause_match()
                 await self._lock_all()
@@ -540,8 +544,17 @@ class GameEngine:
         # match, penalty state, or materially changed vehicle pose.
         for cid, slot in self._fleet.all_slots().items():
             pending = self._ai_pending.get(cid)
+            role = slot.control_role
+            if role == "player" or not slot.online:
+                if pending is not None:
+                    task = self._ai_pending.pop(cid)[0]
+                    if task.done() and not task.cancelled():
+                        task.exception()
+                    else:
+                        task.cancel()
+                continue
             if pending and pending[0].done():
-                task, epoch, origin, penalty, started = self._ai_pending.pop(cid)
+                task, epoch, control_epoch, origin, penalty, started = self._ai_pending.pop(cid)
                 try:
                     ax, ay = task.result()
                 except Exception as exc:
@@ -550,6 +563,7 @@ class GameEngine:
                 yaw_change = abs((slot.pose.yaw_deg - origin.yaw_deg + 180) % 360 - 180)
                 fresh = (
                     epoch == self._epoch
+                    and control_epoch == slot.control_epoch
                     and penalty == slot.penalty_state
                     and slot.pose.visible
                     and now - started <= 1.0
@@ -561,11 +575,7 @@ class GameEngine:
                     await self._fleet.send_move(
                         cid, ax if fresh else 0.0, ay if fresh else 0.0, source="ai_bot"
                     )
-            if (
-                not slot.online
-                or slot.role == "player"
-                or self.match_state != "running"
-            ):
+            if self.match_state != "running":
                 continue
             if not slot.pose.visible:
                 stale = self._ai_pending.pop(cid, None)
@@ -590,7 +600,7 @@ class GameEngine:
             task = asyncio.create_task(
                 asyncio.to_thread(
                     self._ai_bot.compute_motion,
-                    slot.role,
+                    role,
                     origin,
                     slot.penalty_state,
                     trash,
@@ -598,7 +608,7 @@ class GameEngine:
                     occupied,
                 )
             )
-            self._ai_pending[cid] = (task, self._epoch, origin, slot.penalty_state, now)
+            self._ai_pending[cid] = (task, self._epoch, slot.control_epoch, origin, slot.penalty_state, now)
             self._ai_requested[cid] = now
 
     async def run(self, hub: HubWsServer, stop_event: asyncio.Event) -> None:

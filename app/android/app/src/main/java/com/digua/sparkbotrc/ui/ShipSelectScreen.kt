@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -78,6 +80,7 @@ fun shipTitleFor(carId: String): String {
 fun ShipSelectScreen(
     hubConnected: Boolean,
     previewCarId: String?,
+    boardingCarId: String?,
     myClientId: String,
     matchState: String,
     matchRemainingS: Float,
@@ -91,9 +94,17 @@ fun ShipSelectScreen(
     val currentSelection = previewCarId?.takeIf { it.isNotEmpty() }
     val selectedMeta = DIGUA_PLAYER_FLEET.firstOrNull { it.id == currentSelection }
     val selectedSnapshot = currentSelection?.let { arenaCars[it] }
-    val canBoard = currentSelection != null && (
-        selectedSnapshot == null || selectedSnapshot.role == "player"
-    )
+    val canBoard = hubConnected && boardingCarId == null && selectedSnapshot?.canJoin == true
+    val ships = DIGUA_PLAYER_FLEET.mapNotNull { arenaCars[it.id] }
+    val captainCount = ships.count { it.claimedBy.isNotBlank() }
+    val aiCount = ships.count { it.aiDriven }
+    val phase = when (matchState) {
+        "preparing" -> "赛场准备"
+        "running" -> "竞赛中 · ${matchRemainingS.toInt()} 秒"
+        "paused" -> "比赛暂停"
+        "finished" -> "比赛结束"
+        else -> "等待开赛"
+    }
 
     Box(
         modifier = Modifier
@@ -149,7 +160,11 @@ fun ShipSelectScreen(
                                 color = CockpitColors.TextPrimary
                             )
                             Text(
-                                text = "轻触认领你的 SparkBot 小船（真车会摇晃亮爱心回应），然后登船出航",
+                                text = if (ships.isEmpty() || !hubConnected) {
+                                    "等待主控同步舰队"
+                                } else {
+                                    "${captainCount} 位船长 · ${aiCount} 艘 AI 代驾"
+                                },
                                 fontSize = 11.sp,
                                 color = CockpitColors.TextSecondary,
                                 maxLines = 1,
@@ -168,7 +183,8 @@ fun ShipSelectScreen(
                                 GameHaptics.helmTick(context)
                                 onReconnectHub()
                             },
-                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(12.dp),
                             color = (if (hubConnected) CockpitColors.Turquoise else CockpitColors.Amber).copy(alpha = 0.16f),
                             border = BorderStroke(
                                 1.dp,
@@ -176,7 +192,7 @@ fun ShipSelectScreen(
                             )
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
@@ -189,7 +205,7 @@ fun ShipSelectScreen(
                                         )
                                 )
                                 Text(
-                                    text = if (hubConnected) "主控在线 · ${matchRemainingS.toInt()}s" else "连接主控...",
+                                    text = if (hubConnected) "主控在线 · $phase" else "重连主控",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (hubConnected) CockpitColors.Turquoise else CockpitColors.Amber
@@ -209,7 +225,7 @@ fun ShipSelectScreen(
                                 onOpenSettings()
                             },
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(48.dp)
                                 .background(CockpitColors.SurfaceElevated, CircleShape)
                         ) {
                             Icon(
@@ -232,7 +248,7 @@ fun ShipSelectScreen(
             ) {
                 DIGUA_PLAYER_FLEET.forEach { meta ->
                     val snap = arenaCars[meta.id]
-                    val isAiControlled = snap != null && snap.role != "player"
+                    val joinable = hubConnected && snap?.canJoin == true
                     val isSelected = currentSelection == meta.id
                     val claimedOther = snap != null &&
                         snap.claimedBy.isNotBlank() &&
@@ -245,15 +261,13 @@ fun ShipSelectScreen(
                         snapshot = snap,
                         matchState = matchState,
                         isSelected = isSelected,
-                        isAiControlled = isAiControlled,
+                        joinable = joinable,
+                        isBoarding = boardingCarId == meta.id,
+                        canPreview = joinable && boardingCarId == null,
                         claimedByOther = claimedOther,
                         onClick = {
-                            if (isAiControlled) {
-                                GameHaptics.penaltyAlert(context)
-                            } else {
-                                GameHaptics.tapShipCard(context)
-                                onPreviewSelectCar(meta.id)
-                            }
+                            GameHaptics.tapShipCard(context)
+                            onPreviewSelectCar(meta.id)
                         }
                     )
                 }
@@ -285,11 +299,12 @@ fun ShipSelectScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         val hintText = when {
-                            selectedMeta == null -> "请先在上方海港点选一艘空闲的「地瓜号」小船"
-                            selectedSnapshot?.online == true ->
-                                "已锁定 ${selectedMeta.id}·${selectedMeta.title}（电量 ${selectedSnapshot.batteryPct.takeIf { it >= 0 } ?: "--"}% · 真车已摇晃回应！）"
-                            else ->
-                                "已选择 ${selectedMeta.id}·${selectedMeta.title}（当前尚未开机上线，也可提前登船等待）"
+                            boardingCarId != null -> "等待主控确认 $boardingCarId 的接管请求"
+                            !hubConnected -> "连接主控后查看实时空位"
+                            selectedMeta == null -> "点选一艘可接管的地瓜号"
+                            selectedSnapshot?.canJoin != true -> "${selectedMeta.id} 当前不可接管"
+                            selectedSnapshot.online -> "${selectedMeta.id} · 电量 ${selectedSnapshot.batteryPct.takeIf { it >= 0 } ?: "—"}%"
+                            else -> "${selectedMeta.id} 尚未上线，可以预留席位"
                         }
                         Text(
                             text = hintText,
@@ -310,6 +325,7 @@ fun ShipSelectScreen(
                             onBoardShip(ship)
                         },
                         enabled = canBoard,
+                        modifier = Modifier.heightIn(min = 48.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -319,14 +335,22 @@ fun ShipSelectScreen(
                             disabledContentColor = CockpitColors.TextSecondary
                         )
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        if (boardingCarId != null) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = CockpitColors.PrimaryCyan
+                            )
+                        } else {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = if (selectedMeta != null) "登船起航 · ${selectedMeta.id}" else "请选择地瓜号",
+                            text = when {
+                                boardingCarId != null -> "正在登船"
+                                selectedMeta != null -> "登船 · ${selectedMeta.id}"
+                                else -> "选择船只"
+                            },
                             fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
@@ -344,7 +368,9 @@ private fun ShipDockCard(
     snapshot: TankProtocol.ArenaCarSnapshot?,
     matchState: String,
     isSelected: Boolean,
-    isAiControlled: Boolean,
+    joinable: Boolean,
+    isBoarding: Boolean,
+    canPreview: Boolean,
     claimedByOther: Boolean,
     onClick: () -> Unit
 ) {
@@ -355,21 +381,22 @@ private fun ShipDockCard(
         online = snapshot?.online == true,
         selected = isSelected
     )
-    val transition = rememberInfiniteTransition(label = "shipPulse")
-    val bobOffset by transition.animateFloat(
-        initialValue = -2.5f,
-        targetValue = 2.5f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "bob"
-    )
+    val bobOffset = if (isSelected && joinable) {
+        val pulse = rememberInfiniteTransition(label = "selectedShip")
+        val offset by pulse.animateFloat(
+            initialValue = -2f,
+            targetValue = 2f,
+            animationSpec = infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "bob"
+        )
+        offset
+    } else 0f
 
     val borderColor by animateColorAsState(
         targetValue = when {
             isSelected -> meta.accent
-            isAiControlled -> Color(0xFF475569)
+            joinable -> meta.accent.copy(alpha = 0.45f)
+            claimedByOther -> CockpitColors.Amber.copy(alpha = 0.45f)
             snapshot?.online == true -> meta.accent.copy(alpha = 0.5f)
             else -> CockpitColors.Border
         },
@@ -378,12 +405,13 @@ private fun ShipDockCard(
 
     val cardColor = when {
         isSelected -> meta.accent.copy(alpha = 0.22f)
-        isAiControlled -> Color(0xAA081A2C)
+        joinable -> meta.accent.copy(alpha = 0.09f)
         else -> CockpitColors.Surface
     }
 
     Surface(
         onClick = onClick,
+        enabled = canPreview,
         modifier = modifier,
         shape = RoundedCornerShape(16.dp),
         color = cardColor,
@@ -482,21 +510,19 @@ private fun ShipDockCard(
                 )
                 Text(
                     text = when {
-                        isAiControlled -> "AI 队友自动航行中"
-                        claimedByOther -> "⚠️ 已被其他船长认领"
-                        isSelected -> "✓ 已摇晃认领 · 准备出航"
-                        snapshot?.online == true -> {
-                            val bat = if (snapshot.batteryPct >= 0) "${snapshot.batteryPct}%" else "--"
-                            "电量 $bat · 信号 ${snapshot.rssi}dBm"
-                        }
-                        else -> meta.nickname
+                        isBoarding -> "正在登船"
+                        claimedByOther -> "已有船长"
+                        joinable && snapshot?.online != true -> "待上线 · 可预留"
+                        joinable && snapshot?.aiDriven == true -> "AI 代驾 · 可接管"
+                        joinable -> "席位开放 · 可登船"
+                        snapshot?.aiDriven == true -> "AI 队友"
+                        else -> "等待主控同步"
                     },
                     fontSize = 11.sp,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                     color = when {
-                        isAiControlled -> Color(0xFF94A3B8)
                         claimedByOther -> CockpitColors.Amber
-                        isSelected -> meta.accent
+                        joinable || isBoarding -> meta.accent
                         else -> CockpitColors.TextSecondary
                     },
                     maxLines = 1,

@@ -110,6 +110,7 @@ class PenaltyConfig(BaseModel):
 
 
 class GameConfig(BaseModel):
+    default_mode: Literal["open", "2p2ai", "3p1ai", "4p0ai"] = "2p2ai"
     duration_s: float = Field(default=100.0, gt=0)
     score_settle_s: float = 1.5
     spawn_40s_at_elapsed: float = 40.0

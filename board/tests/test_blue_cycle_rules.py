@@ -255,6 +255,7 @@ async def test_penalty_recovery_and_single_half_speed(engine):
     ws = RecordingWs()
     await f.on_car_telemetry(ws, {"type": "telemetry", "car_id": "A1"})
     s = f.get_slot("A1")
+    f.set_claimed_by("A1", "phone")
     f.update_pose("A1", CarPoseSnapshot(x=0.5, y=0.49, visible=True))
     await engine._update_penalties(10)
     await engine._update_penalties(10.25)

@@ -88,6 +88,11 @@ async def test_full_hub_ws_roundtrip(monkeypatch) -> None:
             await app_ws.send(json.dumps({"type": "bind_car", "car_id": "A1"}))
             bind_ack = json.loads(await asyncio.wait_for(app_ws.recv(), timeout=2.0))
             assert bind_ack["ok"] is True
+            neutral = json.loads(await asyncio.wait_for(car_ws.recv(), timeout=2.0))
+            assert neutral == {"type": "move", "x": 0.0, "y": 0.0}
+            joined = json.loads(await asyncio.wait_for(dog_ws.recv(), timeout=2.0))
+            assert joined["event"] == "cheer"
+            assert joined["text"] == "有新的伙伴加入啦！"
             select_fb = json.loads(await asyncio.wait_for(car_ws.recv(), timeout=2.0))
             assert select_fb["type"] == "emotion"
             assert select_fb["emotion"] == "loving"

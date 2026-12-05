@@ -30,6 +30,7 @@ async def test_fleet_auto_assign_and_role_guard() -> None:
     assert cid1 == "A1"
     assert any("set_car_id" in msg for msg in ws1.sent)
 
+    fleet.set_claimed_by("A1", "phone")
     await fleet.set_locked("A1", False)
     # Player can move A1
     assert await fleet.send_move("A1", 0.5, 0.8, source="player") is True
@@ -69,6 +70,7 @@ async def test_reconnected_car_stops_before_accepting_motion() -> None:
     first, second = DummyWs(), DummyWs()
     telemetry = {"type": "telemetry", "car_id": "A1", "mac": "aa:bb:cc:dd:ee:01"}
     assert await fleet.on_car_telemetry(first, telemetry) == "A1"
+    fleet.set_claimed_by("A1", "phone")
     await fleet.set_locked("A1", False)
     assert await fleet.send_move("A1", 0.2, 0.7)
 
@@ -85,6 +87,7 @@ async def test_stale_telemetry_blocks_motion_and_triggers_stop() -> None:
     fleet = FleetManager(cfg)
     ws = DummyWs()
     await fleet.on_car_telemetry(ws, {"type": "telemetry", "car_id": "A1"})
+    fleet.set_claimed_by("A1", "phone")
     await fleet.set_locked("A1", False)
     assert await fleet.send_move("A1", 0.2, 0.5)
     fleet.get_slot("A1").last_seen_ts -= cfg.network.car_telemetry_timeout_s
@@ -126,8 +129,10 @@ async def test_concurrent_app_switches_cannot_claim_the_same_car(monkeypatch) ->
     fleet = FleetManager(cfg)
     fleet.set_role("A3", "player")
     hub = HubWsServer(cfg, fleet, ArmBridge(cfg))
-    first = AppClientSession(ws=DummyWs(), bound_car_id="A1")
-    second = AppClientSession(ws=DummyWs(), bound_car_id="A2")
+    first = AppClientSession(ws=DummyWs(), bound_car_id="A1", client_name="first")
+    second = AppClientSession(ws=DummyWs(), bound_car_id="A2", client_name="second")
+    fleet.set_claimed_by("A1", first.client_name)
+    fleet.set_claimed_by("A2", second.client_name)
     hub._app_sessions = {id(session.ws): session for session in (first, second)}
     stopping, released = asyncio.Event(), asyncio.Event()
 
@@ -187,3 +192,42 @@ async def test_ai_stops_when_car_pose_is_lost() -> None:
     await engine._drive_ai(100.0)
     assert json.loads(ws.sent[-1]) == {"type": "move", "x": 0.0, "y": 0.0}
     assert "A3" not in engine._ai_pending
+
+
+async def test_open_play_feeds_all_phones_and_welcomes_each_new_captain() -> None:
+    cfg = load_config()
+    fleet = FleetManager(cfg)
+    hub = HubWsServer(cfg, fleet, ArmBridge(cfg))
+    dog, car = DummyWs(), DummyWs()
+    await hub._dog_bridge.handle_message(dog, {"type": "dog_register", "dog_id": "vbot"})
+    await fleet.on_car_telemetry(car, {"type": "telemetry", "car_id": "A3"})
+    await fleet.set_locked("A3", False)
+    assert fleet.snapshot()["A3"]["control_mode"] == "ai"
+    assert fleet.snapshot()["A3"]["joinable"]
+    assert await fleet.send_move("A3", 0.0, 0.4, source="ai_bot")
+
+    first = AppClientSession(ws=DummyWs())
+    second = AppClientSession(ws=DummyWs())
+    hub._app_sessions = {id(session.ws): session for session in (first, second)}
+    bind = {"type": "bind_car", "car_id": "A3", "client_name": "phone-1"}
+    await hub._handle_app_message(first, bind)
+    await hub._handle_app_message(first, bind)
+    await asyncio.gather(*hub._command_tasks)
+    assert json.loads(first.ws.sent[-1])["ok"]
+    assert fleet.snapshot()["A3"]["control_mode"] == "human"
+    assert not fleet.snapshot()["A3"]["joinable"]
+    assert {"type": "move", "x": 0.0, "y": 0.0} in map(json.loads, car.sent)
+    welcomes = [p for p in map(json.loads, dog.sent) if p["type"] == "dog_react"]
+    assert len(welcomes) == 1
+    assert welcomes[0]["motion"] == "cheer_wiggle"
+    assert welcomes[0]["text"] == "有新的伙伴加入啦！"
+
+    await hub._handle_app_message(second, {**bind, "client_name": "phone-2"})
+    assert not json.loads(second.ws.sent[-1])["ok"]
+    await hub._handle_app_message(first, {"type": "unbind_car"})
+    assert fleet.snapshot()["A3"]["control_mode"] == "ai"
+    assert fleet.snapshot()["A3"]["joinable"]
+    await hub._handle_app_message(second, {**bind, "client_name": "phone-2"})
+    await asyncio.gather(*hub._command_tasks)
+    assert json.loads(second.ws.sent[-1])["ok"]
+    assert fleet.snapshot()["A3"]["claimed_by"] == "phone-2"

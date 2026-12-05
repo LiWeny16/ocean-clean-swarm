@@ -47,6 +47,8 @@ class CarSlot:
     motion_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
     locked: bool = True
     claimed_by: str = ""
+    open_play: bool = False
+    control_epoch: int = 0
     pose: CarPoseSnapshot = field(default_factory=CarPoseSnapshot)
 
     # 《蓝色循环》 competition state per car
@@ -59,6 +61,19 @@ class CarSlot:
     danger_enter_ts: float | None = None
     safe_exit_ts: float | None = None
     speed_cap: float = 1.0
+
+    @property
+    def allows_player(self) -> bool:
+        return self.open_play or self.role == "player"
+
+    @property
+    def control_role(self) -> CarRole:
+        if self.open_play:
+            if self.claimed_by:
+                return "player"
+            if self.role == "player":
+                return "ai_safe"
+        return self.role
 
     @property
     def online(self) -> bool:
@@ -77,6 +92,7 @@ class FleetManager:
                 marker_id=defn.marker_id,
                 configured_mac=defn.mac.strip().lower(),
                 telemetry_timeout_s=config.network.car_telemetry_timeout_s,
+                open_play=config.game.default_mode == "open",
                 pose=CarPoseSnapshot(x=defn.spawn[0], y=defn.spawn[1], visible=False),
             )
             for car_id, defn in config.cars.items()
@@ -106,10 +122,18 @@ class FleetManager:
         slot = self._slots.get(car_id)
         if not slot:
             return False
-        slot.role = role
-        if role != "player":
-            slot.claimed_by = ""
+        if slot.role != role:
+            slot.role = role
+            slot.control_epoch += 1
+        if not slot.allows_player:
+            self.set_claimed_by(car_id, "")
         return True
+
+    def set_open_play(self, enabled: bool) -> None:
+        for slot in self._slots.values():
+            if slot.open_play != enabled:
+                slot.open_play = enabled
+                slot.control_epoch += 1
 
     def _resolve_car_id(self, cid: str, mac: str) -> str | None:
         matched = None
@@ -239,7 +263,7 @@ class FleetManager:
         if slot is None:
             return False
         async with slot.motion_lock:
-            if not slot.online or ((source == "player") != (slot.role == "player")):
+            if not slot.online or ((source == "player") != (slot.control_role == "player")):
                 return False
             if slot.needs_neutral or slot.locked or slot.penalty_state == "PENALTY":
                 await self._send_motion(slot, 0.0, 0.0)
@@ -330,8 +354,11 @@ class FleetManager:
         )
 
     def set_claimed_by(self, car_id: str, client_name: str) -> None:
-        if car_id in self._slots:
-            self._slots[car_id].claimed_by = client_name
+        slot = self._slots.get(car_id)
+        if slot is not None and slot.claimed_by != client_name:
+            slot.claimed_by = client_name
+            slot.control_epoch += 1
+            slot.needs_neutral |= slot.last_motion != (0.0, 0.0)
 
     async def watchdog_tick(self) -> None:
         timeout_s = self._config.game.player_cmd_timeout_s
@@ -350,7 +377,12 @@ class FleetManager:
         result: dict[str, Any] = {}
         for cid, slot in self._slots.items():
             tel = slot.telemetry
+            control_mode = "human" if slot.claimed_by else "waiting"
+            if slot.control_role != "player":
+                control_mode = "ai"
             result[cid] = {
+                "control_mode": control_mode,
+                "joinable": slot.allows_player and not slot.claimed_by,
                 "role": slot.role,
                 "marker_id": slot.marker_id,
                 "online": slot.online,

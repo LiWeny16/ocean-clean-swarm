@@ -67,6 +67,7 @@ class HubWsServer:
         self._match_command_handler = match_command_handler
         self._app_sessions: dict[int, AppClientSession] = {}
         self._app_bind_lock = asyncio.Lock()
+        self._recent_welcomes: dict[str, float] = {}
         self._command_tasks: set[asyncio.Task] = set()
         self._ws_server: Any = None
         self._udp_transport: asyncio.DatagramTransport | None = None
@@ -109,15 +110,15 @@ class HubWsServer:
             return
         stale: list[int] = []
         for key, session in list(self._app_sessions.items()):
-            payload = self._state_provider(session.bound_car_id)
+            payload = self._state_provider(self._active_binding(session))
             try:
                 await session.ws.send(json.dumps(payload, ensure_ascii=False))
             except Exception:
                 stale.append(key)
         for key in stale:
             session = self._app_sessions.get(key)
-            if session and session.bound_car_id:
-                await self._fleet.send_stop(session.bound_car_id)
+            if session:
+                await self._release_player_car(session)
 
     async def _handle_connection(self, ws: ServerConnection) -> None:
         path = ws.request.path if ws.request else "/ws"
@@ -177,28 +178,59 @@ class HubWsServer:
         except ConnectionClosed:
             pass
         finally:
-            if session.bound_car_id:
-                await self._fleet.send_stop(session.bound_car_id)
-                self._fleet.set_claimed_by(session.bound_car_id, "")
+            await self._release_player_car(session)
             self._app_sessions.pop(ws_key, None)
             logger.info("Android App disconnected (%s)", session.bound_car_id)
+
+    def _active_binding(self, session: AppClientSession) -> str | None:
+        slot = self._fleet.get_slot(session.bound_car_id or "")
+        if (
+            slot is None
+            or not slot.allows_player
+            or not slot.claimed_by
+            or slot.claimed_by != session.client_name
+        ):
+            return None
+        return session.bound_car_id
+
+    async def _release_player_car(self, session: AppClientSession) -> None:
+        async with self._app_bind_lock:
+            car_id = self._active_binding(session)
+            session.bound_car_id = None
+            if car_id:
+                await self._fleet.send_stop(car_id)
+                self._fleet.set_claimed_by(car_id, "")
 
     async def _claim_player_car(self, session: AppClientSession, car_id: str, client_name: str) -> bool:
         async with self._app_bind_lock:
             slot = self._fleet.get_slot(car_id)
-            claimed = any(
-                other is not session and other.bound_car_id == car_id
-                for other in self._app_sessions.values()
-            )
-            if slot is None or slot.role != "player" or claimed:
+            previous = self._active_binding(session)
+            if slot is None or not slot.allows_player or (slot.claimed_by and previous != car_id):
                 return False
-            if session.bound_car_id and session.bound_car_id != car_id:
-                await self._fleet.send_stop(session.bound_car_id)
-                self._fleet.set_claimed_by(session.bound_car_id, "")
+            if previous == car_id:
+                return True
+            if previous:
+                await self._fleet.send_stop(previous)
+                if not slot.allows_player:
+                    return False
+                self._fleet.set_claimed_by(previous, "")
             session.bound_car_id = car_id
             session.client_name = client_name
             self._fleet.set_claimed_by(car_id, client_name)
-            return True
+            await self._fleet.send_stop(car_id)
+            return self._active_binding(session) == car_id
+
+    def _welcome_player(self, client_name: str) -> None:
+        now = time.monotonic()
+        self._recent_welcomes = {
+            name: at for name, at in self._recent_welcomes.items() if now - at < 10
+        }
+        if client_name in self._recent_welcomes:
+            return
+        self._recent_welcomes[client_name] = now
+        task = asyncio.create_task(self._dog_bridge.react("cheer", text="有新的伙伴加入啦！"))
+        self._command_tasks.add(task)
+        task.add_done_callback(self._command_tasks.discard)
 
     async def _handle_app_message(self, session: AppClientSession, raw: dict[str, Any]) -> None:
         msg_type = raw.get("type")
@@ -220,6 +252,7 @@ class HubWsServer:
         if msg_type == "bind_car":
             car_id = str(raw.get("car_id", "")).strip().upper()
             client_name = str(raw.get("client_name", "")) or f"app-{id(session.ws)}"
+            joining = self._active_binding(session) is None
             if not await self._claim_player_car(session, car_id, client_name):
                 await session.ws.send(
                     json.dumps(
@@ -227,7 +260,7 @@ class HubWsServer:
                             "type": "bind_ack",
                             "ok": False,
                             "car_id": car_id,
-                            "message": f"{car_id} is not a bindable player car (A1-A4)",
+                            "message": f"{car_id} is unavailable",
                         }
                     )
                 )
@@ -247,13 +280,12 @@ class HubWsServer:
                     }
                 )
             )
+            if joining:
+                self._welcome_player(session.client_name)
             return
 
         if msg_type == "unbind_car":
-            if session.bound_car_id:
-                await self._fleet.send_stop(session.bound_car_id)
-                self._fleet.set_claimed_by(session.bound_car_id, "")
-                session.bound_car_id = None
+            await self._release_player_car(session)
             return
 
         if msg_type == "ping":
@@ -276,10 +308,11 @@ class HubWsServer:
                 await self.broadcast_app_state()
             return
 
-        target_car = str(raw.get("car_id") or session.bound_car_id or "").strip().upper()
+        bound_car = self._active_binding(session)
+        target_car = str(raw.get("car_id") or bound_car or "").strip().upper()
         if not target_car:
             return
-        if not session.is_admin and target_car != session.bound_car_id:
+        if not session.is_admin and target_car != bound_car:
             await session.ws.send(json.dumps({"type": "error", "code": "car_not_bound"}))
             return
 

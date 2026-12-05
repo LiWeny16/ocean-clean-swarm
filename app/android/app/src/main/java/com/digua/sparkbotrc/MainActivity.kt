@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
                 val matchRemainingS by vm.matchRemainingS.collectAsStateWithLifecycle()
                 val leaderboard by vm.leaderboard.collectAsStateWithLifecycle()
                 val boardedCarId by vm.boardedCarId.collectAsStateWithLifecycle()
+                val boardingCarId by vm.boardingCarId.collectAsStateWithLifecycle()
                 val previewCarId by vm.previewCarId.collectAsStateWithLifecycle()
                 val serverStatus by vm.serverStatus.collectAsStateWithLifecycle()
                 val directConnected by vm.clientConnected.collectAsStateWithLifecycle()
@@ -80,7 +81,9 @@ class MainActivity : ComponentActivity() {
                     val observer = LifecycleEventObserver { _, event ->
                         if (event == Lifecycle.Event.ON_RESUME) {
                             vm.onAppResumed()
-                        } else if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                        } else if (event == Lifecycle.Event.ON_STOP) {
+                            vm.onAppStopped()
+                        } else if (event == Lifecycle.Event.ON_PAUSE) {
                             vm.emergencyStop()
                         }
                     }
@@ -120,6 +123,7 @@ class MainActivity : ComponentActivity() {
                         ShipSelectScreen(
                             hubConnected = hubConnected,
                             previewCarId = previewCarId,
+                            boardingCarId = boardingCarId,
                             myClientId = vm.myClientId,
                             matchState = matchState,
                             matchRemainingS = matchRemainingS,

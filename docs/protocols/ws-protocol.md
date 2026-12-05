@@ -74,7 +74,7 @@ v2 不兼容旧垃圾枚举和倍率：删除 `plastic/net/bonus`、`multiplier`
 {"type":"ping","ts":1733400000000}
 ```
 
-只能绑定未被其他会话认领的真人车。客户端名称相同也不能抢占；控制目标必须是当前会话绑定的车。松开摇杆、退后台、断开会话和心跳超时均停车。内部 `estop` 只作用于绑定车，用作生命周期停车；普通玩家界面不展示急停、复位、地图或实时排名。
+通用 Demo 采用开放接管模式，服务器给未认领的车分配 AI。手机预览车辆时不发送绑定，登船时发送绑定请求，收到成功的绑定回包后进入驾驶舱。每个会话只控制自己绑定的车，同名客户端也分别认领。主控先归零再交接，离开、退后台或断线时释放席位，由 AI 补位。主控在新玩家成功登船时调用 Vbot 的开心反馈，播报“有新的伙伴加入啦！”。松杆和命令超时会停车。内部 `estop` 只作用于绑定车，用作生命周期停车；普通玩家界面不展示急停、复位、地图或实时排名。
 
 ### 管理员验证与管理消息
 
@@ -85,7 +85,7 @@ v2 不兼容旧垃圾枚举和倍率：删除 `plastic/net/bonus`、`multiplier`
 服务器使用环境变量 `OCEAN_ADMIN_PIN` 校验，未配置拒绝授权；回包 `{"type":"admin_ack","ok":true}`。权限绑定 WebSocket 会话，重连后重新登录，失败后至少等待 2 秒。PIN 不进入状态快照。未登录发送管理命令返回 `{"type":"error","code":"admin_required"}`。
 
 ```json
-{"type":"match_start","mode":"2p2ai"}
+{"type":"match_start","mode":"open"}
 {"type":"match_pause"}
 {"type":"match_resume"}
 {"type":"match_finish"}
@@ -96,7 +96,7 @@ v2 不兼容旧垃圾枚举和倍率：删除 `plastic/net/bonus`、`multiplier`
 {"type":"arm_spawn"}
 ```
 
-`mode`：`2p2ai / 3p1ai / 4p0ai`；`role`：`player / ai_safe / ai_risky`。角色与时长只能在 idle/finished 修改，时长范围 10–600 秒。`arm_spawn` 仅在暂停且机械臂空闲时补投每类 1 件。`estop_all` 锁住四台小车并停止机械臂。机械臂长任务不会阻塞同一管理连接接收急停。即使比赛已暂停，补投过程中再次发送 `match_pause` 或 `estop_all` 也会取消该批次剩余动作，不自动归位或解锁；确认机械臂安全待机并复位比赛后才能重新开始。
+`mode` 支持 `open`、`2p2ai`、`3p1ai`、`4p0ai`。`open` 允许接管任意空位，空位由 AI 补上。`role`：`player / ai_safe / ai_risky`。角色与时长只能在 idle/finished 修改，时长范围 10–600 秒。`arm_spawn` 仅在暂停且机械臂空闲时补投每类 1 件。`estop_all` 锁住四台小车并停止机械臂。机械臂长任务不会阻塞同一管理连接接收急停。即使比赛已暂停，补投过程中再次发送 `match_pause` 或 `estop_all` 也会取消该批次剩余动作，不自动归位或解锁；确认机械臂安全待机并复位比赛后才能重新开始。
 
 运动坐标约定：`move.x > 0` 向右转（顺时针），`move.y > 0` 向前。世界坐标 `yaw_deg` 则逆时针为正，AI 必须转换转向符号；底盘采用左轮 `y + x`、右轮 `y - x` 的差速混合。
 
@@ -114,14 +114,14 @@ v2 不兼容旧垃圾枚举和倍率：删除 `plastic/net/bonus`、`multiplier`
   "recycled_counts":{"foam":1,"bottle_cap":1,"fishing_net":1},
   "leaderboard":[{"car_id":"A1","role":"player","score":12,"foam":1,"bottle_cap":1,"fishing_net":1,"total_items":3,"rank":1,"penalty_state":"NORMAL","online":true}],
   "bound_car":"A1",
-  "cars":{"A1":{"role":"player","online":true,"locked":false,"score":12,"foam_count":1,"bottle_cap_count":1,"fishing_net_count":1,"penalty_state":"NORMAL","penalty_remaining_s":0,"speed_cap":1.0,"pose":{"x":0.62,"y":0.41,"yaw_deg":45.0,"visible":true}}},
+  "cars":{"A1":{"role":"player","control_mode":"human","joinable":false,"claimed_by":"phone-1","online":true,"locked":false,"score":12,"foam_count":1,"bottle_cap_count":1,"fishing_net_count":1,"penalty_state":"NORMAL","penalty_remaining_s":0,"speed_cap":1.0,"pose":{"x":0.62,"y":0.41,"yaw_deg":45.0,"visible":true}}},
   "trash_items":[{"uid":"T1","type":"fishing_net","x":1.58,"y":0.31,"zone":"C_bot","potential_points":6,"last_pusher":"A1","scored":true}],
   "arm_busy":false,"last_error":"",
   "arms":{"piper_x":{"online":true,"state":"idle"},"a03":{"online":false,"state":"offline"}}
 }
 ```
 
-`match_state`：idle/preparing/running/paused/finished。`penalty_state`：NORMAL/PENALTY/RECOVERY。`potential_points` 是当前中心位置的正确分类分值，错区或区外为 0，不代表已经结算。`rank` 按积分、回收数排序，可并列（例如 1,1,3,4）。
+每台车的 `control_mode` 由主控发布，取值 `human`、`ai` 或 `waiting`。`joinable` 表示该席位可认领，`claimed_by` 标识当前船长。每个会话的 `bound_car` 是主控确认的绑定。比赛阶段 `match_state` 为 idle/preparing/running/paused/finished。`penalty_state`：NORMAL/PENALTY/RECOVERY。`potential_points` 是当前中心位置的正确分类分值，错区或区外为 0，不代表已经结算。`rank` 按积分、回收数排序，可并列（例如 1,1,3,4）。
 
 世界坐标仍为左下角原点、米、Y 向上；与印刷 JSON 的转换及边界约定见 [地图说明](../maps/blue-cycle/README.md)。恢复速度由主控运动轴缩放一次至 50%，不叠加第二次固件限速。
 

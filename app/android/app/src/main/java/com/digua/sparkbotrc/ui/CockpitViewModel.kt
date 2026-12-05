@@ -56,8 +56,8 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     val leaderboard: StateFlow<List<TankProtocol.LeaderboardEntry>> = hubClient.leaderboard
     val myClientId: String get() = hubClient.clientIdTag
 
-    private val _boardedCarId = MutableStateFlow<String?>(null)
-    val boardedCarId: StateFlow<String?> = _boardedCarId.asStateFlow()
+    val boardedCarId: StateFlow<String?> = hubClient.confirmedCarId
+    val boardingCarId: StateFlow<String?> = hubClient.pendingCarId
 
     private val _previewCarId = MutableStateFlow<String?>(null)
     val previewCarId: StateFlow<String?> = _previewCarId.asStateFlow()
@@ -136,6 +136,12 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             }
         }
 
+        viewModelScope.launch {
+            boardedCarId.collect { carId ->
+                if (carId == null && settings.value.hubMode) emergencyStop()
+            }
+        }
+
         // Sync selected light mode when telemetry arrives, avoiding flicker for 1500ms after user tap
         viewModelScope.launch {
             wsServer.telemetry.collect { t ->
@@ -182,37 +188,31 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun selectCarId(carId: String) {
-        val clean = carId.trim().uppercase()
-        _previewCarId.value = clean
-        viewModelScope.launch {
-            settingsRepo.updateSelectedCarId(clean)
-            if (settings.value.hubMode) {
-                hubClient.selectCar(clean)
-            }
-        }
+        _previewCarId.value = carId.trim().uppercase().ifEmpty { null }
     }
 
     fun boardShip(carId: String) {
         val clean = carId.trim().uppercase()
-        if (clean.isEmpty()) return
+        if (clean.isEmpty() || !settings.value.hubMode) return
         _previewCarId.value = clean
-        _boardedCarId.value = clean
-        viewModelScope.launch {
-            settingsRepo.updateSelectedCarId(clean)
-            if (settings.value.hubMode) {
-                hubClient.selectCar(clean)
-            }
+        if (hubClient.selectCar(clean)) {
+            viewModelScope.launch { settingsRepo.updateSelectedCarId(clean) }
+        } else {
+            _notice.value = ActionNotice("主控尚未就绪，请重试", isError = true)
         }
     }
 
     fun returnToDock() {
         emergencyStop()
-        _boardedCarId.value = null
         _previewCarId.value = null
-        viewModelScope.launch(wsTxDispatcher) {
-            if (settings.value.hubMode) {
-                hubClient.unbindCar()
-            }
+        if (settings.value.hubMode) hubClient.unbindCar()
+    }
+
+    fun onAppStopped() {
+        if (settings.value.hubMode && (boardedCarId.value != null || boardingCarId.value != null)) {
+            returnToDock()
+        } else {
+            emergencyStop()
         }
     }
 
@@ -226,7 +226,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     fun onAppResumed() {
         val cfg = settings.value
         if (cfg.hubMode && !hubConnected.value) {
-            hubClient.start(cfg.hubHost, cfg.hubPort, _boardedCarId.value ?: _previewCarId.value.orEmpty())
+            hubClient.reconnectNow()
         }
     }
 
@@ -234,7 +234,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             settingsRepo.updateHubSettings(hubMode, hubHost, hubPort, selectedCarId)
             if (hubMode) {
-                hubClient.start(hubHost, hubPort, selectedCarId)
+                hubClient.start(hubHost, hubPort)
                 _notice.value = ActionNotice("已切换为 RDK 主控模式 ($hubHost:$hubPort · $selectedCarId)")
             } else {
                 hubClient.stop()
