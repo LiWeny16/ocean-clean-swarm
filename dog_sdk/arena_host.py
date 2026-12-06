@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 from arena_presenter import (
     AWAKE, Cue, INTRO, INTRO_EN, RULES, RULES_EN, RULES_KO, WakeWord,
-    english, immediate_command, korean, match_cues, speech_intent, speech_key, status_line, wakes_host,
+    english, immediate_command, korean, match_cues, score_answer, specific_rule, speech_intent, speech_key, status_line, wakes_host,
 )
 from arena_music import ArenaMusic, FRAME_SAMPLES, FRAME_SECONDS
 logger = logging.getLogger(__name__)
@@ -27,7 +27,6 @@ LATCH = Path(__file__).with_name("arena_host.estop")
 class Priority(IntEnum):
     MATCH = -1
     AUDIENCE = 0
-    REFEREE = 1
     COMMENTARY = 2
 
 
@@ -38,13 +37,7 @@ _FACES = {
     "concern": (58, (255, 135, 30)),
 }
 
-_REACTIONS = {
-    "welcome": Cue("蓝色循环开赛！船长们出发，大瓜来报分！", "nod", "welcome"),
-    "cheer": Cue("新船长到港！请放心，海龟已经把吃瓜位置占好了。", "cheer_wiggle", "cheer"),
-    "encourage": Cue("船长稳住，装满垃圾的海面才是我们的对手。", "nod"),
-    "taunt": Cue("蓝车又来抢镜了！各位船长，给镜头留点好看的。", "scan", "think"),
-    "sad": Cue("哎哟，海风有点大。船长稳一下，机会还在。", "droop", "concern"),
-}
+START = Cue("蓝色循环开赛！船长们出发！", expression="welcome")
 
 
 class SpeechClock:
@@ -135,6 +128,8 @@ class ArenaHost:
         self._turn: tuple[Priority, threading.Event] | None = None
         self._audience_revision = 0
         self._snapshot: tuple[float, dict] | None = None
+        self._refresh = threading.Event()
+        self._phase_hint: tuple[str, float] | None = None
         self._music = None
         self._music_timer = None
         try:
@@ -152,7 +147,8 @@ class ArenaHost:
             self._input = LocalVoice(
                 bridge, self._hear, can_listen=lambda: not self._stopped and not self._closed.is_set(),
                 multilingual_listen=lambda: self._wake.active(time.monotonic()),
-                keep_streaming=lambda text: wakes_host(text) or immediate_command(text) == "quiet",
+                keep_streaming=lambda text: (wakes_host(text) or immediate_command(text) == "quiet"
+                                             or speech_intent(text) in ("rules", "score")),
                 on_partial=self._hear_partial,
             )
         except (ImportError, OSError, RuntimeError, ValueError) as exc:
@@ -195,6 +191,7 @@ class ArenaHost:
         self._cancel.set()
         self._interrupt(stop_output=False)
         self._wake.reset()
+        self._phase_hint = None
         self._heard = ("", 0.0)
         if self._input:
             self._input.discard()
@@ -240,6 +237,7 @@ class ArenaHost:
     def close(self) -> None:
         self.control("hold")
         self._closed.set()
+        self._refresh.set()
         if self._music_timer is not None:
             self._music_timer.cancel()
         self._cancel.set()
@@ -247,36 +245,15 @@ class ArenaHost:
             self._input.close()
 
     def react(self, cmd: dict) -> None:
-        event = str(cmd.get("event", "cheer"))
-        if event == "welcome":
-            self._enqueue(Priority.MATCH, _REACTIONS[event])
+        event = cmd.get("event")
+        if event not in ("welcome", "scored", "penalty", "victory"):
             return
-        elif event == "victory":
-            with self._guard:
-                if self._stopped or self._closed.is_set():
-                    return
-                scope = self._cancel
-            snap = self._fresh_snapshot()
-            if not snap or snap.get("match_state") != "finished":
-                try:
-                    snap = self._read_snapshot()
-                except (OSError, ValueError, TypeError):
-                    snap = None
-            if snap and snap.get("match_state") == "finished":
-                line = status_line(snap)
-            elif snap and snap.get("match_state") in ("running", "preparing"):
+        with self._guard:
+            if self._stopped or self._closed.is_set():
                 return
-            else:
-                line = "比赛结束，等待裁判公布名次。"
-            with self._guard:
-                if scope.is_set() or self._stopped or self._closed.is_set():
-                    return
-                self._enqueue(Priority.MATCH, Cue(line, "cheer_wiggle", "cheer"))
-            return
-        else:
-            cue = _REACTIONS.get(event)
-            if cue is not None:
-                self._enqueue(Priority.REFEREE, cue)
+            if event in ("welcome", "victory"):
+                self._phase_hint = ("running" if event == "welcome" else "finished", time.monotonic())
+            self._refresh.set()
 
     def _discard_jobs(self) -> None:
         while True:
@@ -340,7 +317,8 @@ class ArenaHost:
                 self._wake.open(now)
                 self._interrupt()
                 return
-            if self._wake.active(now) and (command or key == "停" or self._conversation_candidate(key, now, final=False)):
+            if (self._wake.active(now) and speech_intent(text) in ("score", "rules")
+                    and self._conversation_candidate(key, now, final=False)):
                 self._interrupt()
 
     def _hear(self, text: str) -> None:
@@ -356,7 +334,9 @@ class ArenaHost:
                 return
             command = immediate_command(text)
             wake = wakes_host(text)
-            if not (wake or command or self._conversation_candidate(key, now, final=True)):
+            if (not wake and command != "quiet" and
+                    (speech_intent(text) not in ("rules", "score", "intro", "capabilities")
+                     or not self._conversation_candidate(key, now, final=True))):
                 return
             request = self._wake.accept(text, now)
             if request is None:
@@ -401,17 +381,43 @@ class ArenaHost:
             raise ValueError("Expected arena_state from the referee")
         return snap
 
+    def _observe_match(self, snap: dict) -> None:
+        with self._guard:
+            now = time.monotonic()
+            previous = self._fresh_snapshot()
+            phase = snap.get("match_state")
+            before = self._snapshot[1].get("match_state") if self._snapshot else None
+            self._snapshot = now, snap
+            hinted = False
+            if self._phase_hint:
+                target, when = self._phase_hint
+                hinted = target == phase and now - when < 2
+                if hinted or now - when >= 2:
+                    self._phase_hint = None
+            if self._stopped or self._closed.is_set():
+                return
+            if before != phase:
+                if phase == "running" and before == "paused":
+                    self._enqueue(Priority.MATCH, Cue("比赛继续，船长们回到赛场！"))
+                elif phase == "running" and (before in ("idle", "preparing") or hinted):
+                    self._enqueue(Priority.MATCH, START)
+                elif phase == "paused" and before == "running":
+                    self._enqueue(Priority.MATCH, Cue("裁判暂停了比赛，倒计时已暂停。"))
+                elif phase == "finished" and (before in ("running", "paused", "preparing") or hinted):
+                    self._enqueue(Priority.MATCH, Cue(status_line(snap), expression="cheer"))
+            for cue in match_cues(previous, snap):
+                self._enqueue(Priority.COMMENTARY, cue)
+
     def _poll(self) -> None:
-        previous = None
-        while not self._closed.wait(0.32):
+        while not self._closed.is_set():
+            self._refresh.wait(.32)
+            self._refresh.clear()
+            if self._closed.is_set():
+                return
             try:
-                snap = self._read_snapshot()
-                self._snapshot = time.monotonic(), snap
-                for cue in match_cues(previous, snap):
-                    self._enqueue(Priority.COMMENTARY, cue)
-                previous = snap
-            except (OSError, ValueError, TypeError, AttributeError):
-                previous = None
+                self._observe_match(self._read_snapshot())
+            except (OSError, ValueError, TypeError):
+                continue
 
     def _perform(self) -> None:
         while not self._closed.is_set():
@@ -448,9 +454,12 @@ class ArenaHost:
         intent = speech_intent(text)
         if intent == "rules":
             logger.info("Audience requested Blue Cycle rules")
+            detail = specific_rule(text)
+            if detail is not None:
+                return (detail,)
             return RULES_KO if korean(text) else RULES_EN if english(text) else RULES
         if intent == "score":
-            return (Cue(status_line(self._fresh_snapshot(), en=english(text)), expression="think"),)
+            return (Cue(score_answer(text, self._fresh_snapshot()), expression="think"),)
         return (INTRO_EN if english(text) else INTRO,)
 
     def _play_wake(self, clock: SpeechClock, cancel: threading.Event) -> bool:
@@ -500,7 +509,7 @@ class ArenaHost:
             self._clock = clock
             if self._turn and self._turn[0] == Priority.AUDIENCE:
                 self._wake.reply_finished(time.monotonic())
-            if self._input:
+            if self._input and cue != AWAKE:
                 self._input.discard()
             self._playback_requested_at = time.monotonic()
             self._spoken.append((clock.text, self._playback_requested_at))

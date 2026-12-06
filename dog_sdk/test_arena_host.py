@@ -126,6 +126,8 @@ def test_host():
     host._turn = None
     host._stopped = False
     host._snapshot = None
+    host._refresh = threading.Event()
+    host._phase_hint = None
     host._latched = False
     host._clock = None
     host._music = None
@@ -266,27 +268,64 @@ class HostControlTests(unittest.TestCase):
         host._hear("退出主持人模式")
         host._jobs.get_nowait()
         self.assertNotIn("set_host_mode", TOOLS)
-        host.react({"event": "welcome"})
-        self.assertIn("开赛", host._jobs.get_nowait()[-1].text)
 
-    def test_victory_replaces_queued_calls_with_the_latest_referee_result(self):
+    def test_game_questions_use_the_relevant_rule_or_confirmed_car_result(self):
         host = test_host()
+        host._hear("地瓜的规则")
+        self.assertEqual(host._answer(host._jobs.get_nowait()[-1]), RULES)
+        host._wake.reset()
+        for query, detail in (("渔网送到哪儿", "红色 C 区得6分"), ("瓶盖几分", "黄色 B 区得4分"),
+                              ("红灯罚停多久", "罚停三秒"), ("同分怎么办", "正确回收的件数")):
+            host._hear(query)
+            answer, = host._answer(host._jobs.get_nowait()[-1])
+            self.assertIn(detail, answer.text)
+        host._observe_match({"match_state": "finished", "leaderboard": [
+            {"car_id": "A3", "rank": 1, "score": 12}, {"car_id": "A2", "rank": 2, "score": 8}]})
+        host._wake.reset()
+        host._hear("地瓜二号现在多少分")
+        self.assertEqual(host._answer(host._jobs.get_nowait()[-1])[0].text, "地瓜2号8分，排名第2。")
+        host._hear("他说明天会下雨")
+        self.assertTrue(host._jobs.empty())
+
+    def test_phase_voice_requires_a_referee_transition_and_only_announces_it_once(self):
+        host = test_host()
+        host._observe_match({"match_state": "idle"})
+        host.react({"event": "welcome"})
+        host._observe_match({"match_state": "idle"})
+        self.assertTrue(host._jobs.empty())
+        host._observe_match({"match_state": "running"})
+        self.assertIn("开赛", host._jobs.get_nowait()[-1].text)
+        host.react({"event": "welcome"})
+        host.react({"event": "cheer"})
+        host._observe_match({"match_state": "running"})
+        self.assertTrue(host._jobs.empty())
+        host._observe_match({"match_state": "paused"})
+        self.assertIn("暂停", host._jobs.get_nowait()[-1].text)
+        host._observe_match({"match_state": "running"})
+        self.assertIn("继续", host._jobs.get_nowait()[-1].text)
         host._jobs = queue.PriorityQueue(maxsize=1)
         host._enqueue(Priority.COMMENTARY, Cue("还有十五秒"))
-        host._read_snapshot = Mock(return_value={"match_state": "finished",
-                                   "leaderboard": [{"rank": 1, "car_id": "A2", "score": 10}]})
         host.react({"event": "victory", "text": "旧比分"})
+        snap = {"match_state": "finished", "leaderboard": [{"rank": 1, "car_id": "A2", "score": 10}]}
+        host._observe_match(snap)
         job = host._jobs.get_nowait()
         self.assertEqual(job[0], Priority.MATCH)
         self.assertIn("地瓜2号以10分夺冠", job[-1].text)
-        self.assertTrue(host._jobs.empty())
-        host._read_snapshot.side_effect = OSError("offline")
         host.react({"event": "victory"})
-        self.assertIn("等待裁判", host._jobs.get_nowait()[-1].text)
+        host._observe_match(snap)
+        self.assertTrue(host._jobs.empty())
         host._stopped = True
         host._hear("这个游戏怎么玩")
-        host.react({"event": "victory"})
+        host._observe_match({"match_state": "idle"})
+        host._observe_match({"match_state": "running"})
         self.assertTrue(host._jobs.empty())
+
+    def test_repeated_wake_name_keeps_the_actual_question(self):
+        host = test_host()
+        host._hear("大瓜，大瓜，大瓜")
+        self.assertEqual(host._jobs.get_nowait()[-1], AWAKE)
+        host._hear("大头，大头，大头，瓶盖几分")
+        self.assertEqual(host._jobs.get_nowait()[-1], "瓶盖几分")
 
     def test_partial_barges_in_then_final_opens_conversation(self):
         host = test_host()

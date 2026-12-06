@@ -44,7 +44,7 @@ INTRO_EN = Cue("I'm Dagua, the Blue Cycle host. Ask me how to play, how to score
 AWAKE = Cue("我在，船长！")
 AWAKE_EN = Cue("I'm here, captain. Go ahead!")
 _WAKE = re.compile(
-    r"^[\W_]*(?:(?P<zh>大[\W_]*瓜[\W_]*大[\W_]*瓜|[大打][\W_]*头[\W_]*[大打][\W_]*头)"
+    r"^[\W_]*(?:(?P<zh>(?:大[\W_]*瓜[\W_]*){2,}|(?:[大打][\W_]*头[\W_]*){2,})"
     r"|he[iy][\W_]*sirie?(?![a-z])|헤이\s*시리)[\W_]*", re.IGNORECASE,
 )
 DIALOGUE_IDLE_S = 18.0
@@ -91,7 +91,9 @@ class WakeWord:
             if match.group("zh") and speech_key(request) in ("", "啊", "呀", "在吗", "你在吗"):
                 return AWAKE
             return request or AWAKE_EN
-        if self.active(now) or speech_intent(text) == "rules":
+        intent = speech_intent(text)
+        if (self.active(now) or intent == "rules"
+                or intent == "score" and any(name in text for name in ("地瓜", "这场", "比赛", "蓝色循环"))):
             self.open(now)
             return text
         return None
@@ -149,14 +151,40 @@ def immediate_command(text: str) -> str | None:
     key = speech_key(text)
     if key.startswith("please"):
         key = key[6:]
-    key = re.sub(r"^(?:请|帮我)|(?:please|吧|好吗|一下)$", "", key)
+    key = re.sub(r"^(?:请|帮我)|(?:please|吧|好吗)$", "", key)
+    candidates = {key, key.removesuffix("一下")}
     return next((name for name, options in _VOICE_COMMANDS.items()
-                 if any(key == speech_key(option) for option in options)), None)
+                 if any(speech_key(option) in candidates for option in options)), None)
+
+
+_SORTING_LINES = {
+    "泡沫": "泡沫送进绿色 A 区得2分。",
+    "瓶盖": "瓶盖送进黄色 B 区得4分。",
+    "渔网": "渔网送进红色 C 区得6分。",
+}
+_SORTING_QUERY = re.compile(r"几分|多少分|哪[个里儿]?|什么[区颜色]|怎么(投|放|分|回收)|得分吗")
+_HAZARD_QUERY = re.compile(r"(为什么|为啥|怎么).{0,6}(红灯|红闪|罚停|白灯|白闪)|(?:红灯|红闪|罚停|白灯|白闪|脱困).{0,6}(为什么|为啥|多久|几秒|怎么办|什么意思|怎么恢复)")
+_TIE_QUERY = re.compile(r"(?:平局|同分|平分|分数一样|积分相同).{0,8}(?:怎么办|怎么算|怎么判|谁赢|谁胜|比什么|怎么排)")
+_CAR_NUMBER = re.compile(r"(?:地瓜(?:号)?|小车)?([一二两三四1-4])号")
+_CAR_DIGIT = str.maketrans("一二两三四", "12234")
+
+
+def specific_rule(text: str) -> Cue | None:
+    key = speech_key(text)
+    items = [line for item, line in _SORTING_LINES.items() if item in key]
+    if items and _SORTING_QUERY.search(key):
+        return Cue("".join(items) + "车离开垃圾后，让垃圾在区内静止一秒半。")
+    if _HAZARD_QUERY.search(key):
+        return Cue("进入珊瑚礁或漩涡危险区会红闪罚停三秒。白闪时用半速脱困，车完全离开危险区半秒后恢复正常计分。")
+    if _TIE_QUERY.search(key):
+        return RULES[-1]
+    return None
 
 
 def speech_intent(text: str) -> str:
     key = speech_key(text)
-    if key == "规则":
+    if (key == "规则" or specific_rule(text) or
+            re.search(r"(?:地瓜号?|蓝色循环|这个游戏|这场比赛)(?:的)?(?:游戏|比赛)?规则", key)):
         return "rules"
     phrases = (
         ("rules", ("游戏规则", "比赛规则", "规则是什么", "规则是啥", "什么规则", "讲讲规则", "介绍规则", "讲一下规则",
@@ -168,7 +196,7 @@ def speech_intent(text: str) -> str:
         ("vision", ("看到了什么", "看见什么", "看到什么", "这是什么", "看看我", "看一下", "看前面", "用你的摄像头",
                     "what can you see", "what do you see", "look in front", "what is this", "look at me", "use your camera",
                     "뭐가 보여", "카메라로 봐", "앞에 뭐가")),
-        ("score", ("比分", "谁领先", "谁赢", "还剩多久", "还有多久", "多少分", "得了几分", "比赛开始了吗",
+        ("score", ("比分", "谁领先", "谁赢", "哪辆车领先", "哪辆地瓜号领先", "谁是冠军", "谁夺冠", "还剩多久", "还有多久", "多少分", "得了几分", "有几分", "现在几分", "排第几", "排名", "还剩几秒", "比赛开始了吗",
                    "the score", "who is winning", "who won", "how much time", "who is ahead", "has the match started",
                    "현재 점수", "누가 이기고", "시간이 얼마나")),
         ("intro", ("你是谁", "你叫什么", "自我介绍", "主持人模式", "主持模式", "who are you", "what is your name",
@@ -232,6 +260,20 @@ def status_line(snapshot: dict[str, Any] | None, *, en: bool = False) -> str:
     if phase == "paused":
         return f"比赛暂停。当前{scores}。"
     return f"还有{left}秒。当前{scores}。{leader_line(snapshot)}"
+
+
+def score_answer(text: str, snapshot: dict | None) -> str:
+    cars = {digit.translate(_CAR_DIGIT) for digit in _CAR_NUMBER.findall(speech_key(text))}
+    if snapshot is None or len(cars) != 1 or not re.search(r"分|排名|第几", text):
+        return status_line(snapshot, en=english(text))
+    car = "A" + cars.pop()
+    row = next((r for r in snapshot.get("leaderboard", []) if r.get("car_id") == car), {})
+    points = row.get("score", snapshot.get("cars", {}).get(car, {}).get("score"))
+    if not isinstance(points, int):
+        return f"裁判还没有公布{_NUMBER[car]}的积分。"
+    rank = row.get("rank")
+    placing = f"，排名第{rank}" if isinstance(rank, int) else ""
+    return f"{_NUMBER[car]}{points}分{placing}。"
 
 
 def match_cues(previous: dict | None, current: dict) -> list[Cue]:
