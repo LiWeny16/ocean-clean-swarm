@@ -254,5 +254,25 @@
     "island_material": "sand",
     "zone_corner_radius_cm": 2.2,
     "layer_support": "All visible pixels clipped to configured geometric bounding boxes; ellipse alpha clipped to ellipse. Inclusive pixel samples represent half-open bboxes."
+  },
+  "map_center_marker": {
+    "render": true,
+    "center_cm": [
+      90,
+      45
+    ],
+    "shape": "x",
+    "size_cm": [
+      1,
+      1
+    ],
+    "stroke_cm": 0.15,
+    "rgba": [
+      255,
+      255,
+      255,
+      255
+    ],
+    "purpose": "map_geometric_center_reference"
   }
 }

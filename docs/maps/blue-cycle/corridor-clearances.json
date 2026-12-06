@@ -1,6 +1,6 @@
 {
   "status": "PASS_WITH_NOTES",
-  "config_sha256": "5f4f01704174b77b475b4d4033ec4f07aa6032788fb3a3056aa2c7dfbcb5b92a",
+  "config_sha256": "7e974614323df443e97d66e235a7caa372bac38da2bc5242f6d08efa1ea03156",
   "baseline": "references/map_config_before_cable_hole.json",
   "units": "cm",
   "measurement": "Axis-aligned distances/projections from the preceding centre-marker layout. Scoring-zone gaps are not solid corridors.",
