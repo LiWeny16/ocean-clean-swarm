@@ -27,7 +27,9 @@ def main() -> None:
     except FileNotFoundError:
         sftp.mkdir(args.remote_dir)
 
-    for fname in ("model_commentary.py", "vbot_worker.py", "run_vbot.sh", "README.md"):
+    for fname in ("model_commentary.py", "arena_presenter.py", "arena_tools.py", "face_roster.py",
+                  "arena_host.py", "local_voice.py", "speaker_direction.py", "vision_follow.py",
+                  "vbot_worker.py", "run_vbot.sh", "README.md"):
         src = sdk_dir / fname
         if src.exists():
             dst = f"{args.remote_dir}/{fname}"
