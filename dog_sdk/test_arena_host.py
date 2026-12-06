@@ -6,6 +6,7 @@ import json
 import queue
 import tempfile
 import threading
+import time
 import unittest
 from collections import deque
 from concurrent.futures import Future
@@ -14,6 +15,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from arena_host import ArenaHost, Priority, SpeechClock, _matches_playback
+from arena_music import ArenaMusic, FRAME_SAMPLES
 from arena_presenter import AWAKE, AWAKE_EN, RULES, Cue, WakeWord, match_cues, speakable_segments, status_line
 from arena_tools import TOOLS, checked_args, select_tools
 from model_commentary import ToolCall
@@ -168,6 +170,36 @@ def test_host():
 
 
 class HostControlTests(unittest.TestCase):
+    def test_speaker_follows_live_phase_and_yields_to_speech_and_estop(self):
+        host = test_host()
+        frames = []
+        host._music = ArenaMusic(lambda seq, frame: frames.append((seq, frame)))
+        def tick(phase, age=0):
+            host._snapshot = time.monotonic() - age, {"match_state": phase}
+            host._music_tick()
+        tick("idle")
+        tick("preparing")
+        tick("running")
+        self.assertEqual(len(frames), 1)
+        first = frames[0][1]
+        self.assertEqual(len(first), FRAME_SAMPLES)
+        self.assertTrue(any(first))
+        host._clock = SpeechClock("地瓜2号加4分", "score")
+        tick("running")
+        host._clock = None
+        tick("paused")
+        tick("running", age=3)
+        self.assertEqual(len(frames), 1)
+        tick("running")
+        self.assertNotEqual(frames[1][1], first)
+        host._stopped = True
+        tick("running")
+        host._stopped = False
+        tick("finished")
+        self.assertEqual(len(frames), 2)
+        tick("running")
+        self.assertEqual(frames[-1], (2, first))
+
     def test_reconnect_confirms_delayed_restore_without_latching_or_reissuing_it(self):
         host = test_host()
         host._stopped = host._inhibited = True

@@ -24,6 +24,7 @@ from arena_presenter import (
     english, immediate_command, korean, match_cues, speakable_segments, speech_intent, speech_key, status_line, wakes_host,
 )
 from arena_tools import CAPABILITY_EN, CAPABILITY_LINE, TOOLS, ToolResult, checked_args, select_tools
+from arena_music import ArenaMusic, FRAME_SECONDS
 from face_roster import FaceRoster, MODELS, DETECTOR, RECOGNIZER, ROSTER
 from model_commentary import ToolCall
 
@@ -191,6 +192,12 @@ class ArenaHost:
         self._head_gesture_until = 0.0
         self._partial_wake_at: float | None = None
         self._snapshot: tuple[float, dict] | None = None
+        self._music_timer = None
+        try:
+            self._music = ArenaMusic.on_robot(bridge)
+            self._music_timer = bridge.create_timer(FRAME_SECONDS, self._music_tick)
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:
+            logger.warning("Arena music unavailable (%s)", exc)
         self._events: deque[tuple[float, str]] = deque(maxlen=8)
         self._history: deque[dict] = deque(maxlen=6)
         self._wake = WakeWord()
@@ -362,6 +369,8 @@ class ArenaHost:
     def close(self) -> None:
         self.control("hold")
         self._closed.set()
+        if self._music_timer is not None:
+            self._music_timer.cancel()
         self._cancel.set()
         if self._input:
             self._input.close()
@@ -607,6 +616,14 @@ class ArenaHost:
     def _fresh_snapshot(self) -> dict | None:
         snapshot = self._snapshot
         return snapshot[1] if snapshot and time.monotonic() - snapshot[0] < 1.25 else None
+
+    def _music_tick(self) -> None:
+        with self._guard:
+            snapshot = self._fresh_snapshot()
+            phase = snapshot.get("match_state") if snapshot else None
+            if self._stopped or self._closed.is_set():
+                phase = "idle"
+            self._music.tick(phase, speaking=self._clock is not None)
 
     def _can_follow(self) -> bool:
         snapshot = self._fresh_snapshot()
