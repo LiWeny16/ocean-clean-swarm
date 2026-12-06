@@ -2,13 +2,28 @@ from __future__ import annotations
 
 import json
 import logging
+import random
 import uuid
 from dataclasses import dataclass
 from typing import Any
 
-from ocean_board.config import AppConfig
+from ocean_board.config import AppConfig, default_car_display_name
 
 logger = logging.getLogger(__name__)
+
+
+CAR_SELECTED_LINES: tuple[str, ...] = (
+    "{num}号小车{name}被选中啦！期待你的精彩发挥，冲鸭！",
+    "哇哦！{name}被船长领走啦，看你的神级走位咯！",
+    "收到！{num}号小车{name}闪亮登场，准备大显身手吧！",
+    "叮咚！{name}已经解锁出港，期待你在赛场上的高光时刻！",
+    "太棒啦，{num}号小车{name}就位！海湾清理行动看你的了！",
+    "嘿嘿，{name}动力满满！祝你一路狂飙拿高分！",
+    "酷！{num}号小车{name}被点亮啦，稳稳拿捏全场吧！",
+    "耶！{name}船长登船成功，期待你打出漂亮配合！",
+    "快看快看，{num}号小车{name}准备出击，加油加油！",
+    "出发吧{name}！今天全场最靓的小车就是你啦！",
+)
 
 
 @dataclass(frozen=True)
@@ -83,6 +98,27 @@ class DogBridge:
         self._dog_id: str = "vbot"
         self._last_event: str = ""
         self._loco_action: str = ""
+        self._rng = random.Random()
+        self._selection_deck: list[int] = []
+        self._last_selection_idx: int = -1
+
+    def next_car_selected_text(self, car_id: str, display_name: str = "") -> str:
+        clean_id = car_id.strip().upper()
+        num = clean_id[1:] if clean_id.startswith("A") and clean_id[1:].isdigit() else clean_id
+        name = display_name.strip() or default_car_display_name(clean_id)
+        if not self._selection_deck:
+            indices = list(range(len(CAR_SELECTED_LINES)))
+            self._rng.shuffle(indices)
+            if len(indices) > 1 and indices[-1] == self._last_selection_idx:
+                indices[0], indices[-1] = indices[-1], indices[0]
+            self._selection_deck = indices
+        idx = self._selection_deck.pop()
+        self._last_selection_idx = idx
+        return CAR_SELECTED_LINES[idx].format(num=num, name=name)
+
+    async def react_car_selected(self, car_id: str, display_name: str = "") -> bool:
+        text = self.next_car_selected_text(car_id, display_name=display_name)
+        return await self.react("cheer", text=text)
 
     @property
     def online(self) -> bool:

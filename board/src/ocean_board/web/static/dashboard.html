@@ -126,6 +126,62 @@
     [hidden] {
       display: none !important;
     }
+    .qr-box {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: #f2fbfe;
+      border: 1px dashed #68bfd8;
+      cursor: pointer;
+    }
+    .qr-box img {
+      width: 84px;
+      height: 84px;
+      border-radius: 10px;
+      border: 1px solid #b2d9e5;
+      background: #fff;
+      flex-shrink: 0;
+    }
+    .qr-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 13px;
+    }
+    .qr-meta b {
+      font-size: 15px;
+      color: #087eb2;
+    }
+    .qr-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(8, 30, 44, 0.78);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 999;
+      padding: 20px;
+    }
+    .qr-modal-card {
+      background: #fff;
+      border-radius: 24px;
+      padding: 24px 28px;
+      text-align: center;
+      max-width: 360px;
+      width: 100%;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+    }
+    .qr-modal-card img {
+      width: 240px;
+      height: 240px;
+      border-radius: 14px;
+      border: 1px solid #b2d9e5;
+      margin: 12px auto;
+      display: block;
+    }
     @media (max-width: 900px) {
       main {
         grid-template-columns: 1fr;
@@ -144,7 +200,9 @@
       <span id="connection">连接中</span> · <span id="state">待机</span>
     </div>
     <div id="timer" class="timer">100.0 s</div>
-    <a href="/admin">管理员</a>
+    <div>
+      <a href="/play">扫码玩车</a> · <a href="/monitor">中控面板</a> · <a href="/admin">管理员</a>
+    </div>
   </header>
   <main>
     <section class="card">
@@ -173,8 +231,26 @@
         <tbody id="rows"></tbody>
       </table>
       <p id="armState"></p>
+      <div id="qrEntry" class="qr-box" title="点击放大二维码">
+        <img id="qrImg" src="/api/qr.svg" alt="扫码加入游戏" />
+        <div class="qr-meta">
+          <b>手机扫码即玩 · 地瓜号网页遥控</b>
+          <span id="qrWifi">请先连接场地内网 Wi-Fi</span>
+          <small id="qrUrl"></small>
+          <small>点击可放大二维码 · 无需下载 App</small>
+        </div>
+      </div>
     </section>
   </main>
+  <div id="qrModal" class="qr-modal" hidden>
+    <div class="qr-modal-card">
+      <h2 style="margin:0 0 6px;">扫码加入《蓝色循环》</h2>
+      <small id="qrModalWifi">请连接内网 Wi-Fi</small>
+      <img src="/api/qr.svg" alt="扫码加入游戏" />
+      <p id="qrModalUrl" style="margin:6px 0 12px;font-size:13px;word-break:break-all;color:#53768a;"></p>
+      <button class="primary" id="qrModalClose" type="button">关闭</button>
+    </div>
+  </div>
   <section id="adminPanel" class="card" hidden>
     <h2>管理员面板</h2>
     <form id="login">
@@ -418,6 +494,21 @@
         ctx.fillText(cid, x * sx - 8, py(y) + 4);
       }
     }
+    el("qrEntry").onclick = () => (el("qrModal").hidden = false);
+    el("qrModalClose").onclick = () => (el("qrModal").hidden = true);
+    el("qrModal").onclick = (e) => {
+      if (e.target === el("qrModal")) el("qrModal").hidden = true;
+    };
+    fetch("/api/play-info")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((info) => {
+        if (!info) return;
+        el("qrWifi").textContent = `仅限内网 Wi-Fi：${info.wifi_ssid}`;
+        el("qrUrl").textContent = info.play_url;
+        el("qrModalWifi").textContent = `先连接 Wi-Fi「${info.wifi_ssid}」，再用手机扫码`;
+        el("qrModalUrl").textContent = info.play_url;
+      })
+      .catch(() => {});
     connect();
   </script>
 </html>

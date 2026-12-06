@@ -19,9 +19,11 @@ class MarkerTracker:
         self._aruco_dict = cv2.aruco.getPredefinedDictionary(dict_id)
         if hasattr(cv2.aruco, "DetectorParameters"):
             self._params = cv2.aruco.DetectorParameters()
+            self._tune_detector_params(self._params)
             self._detector = cv2.aruco.ArucoDetector(self._aruco_dict, self._params)
         else:
             self._params = cv2.aruco.DetectorParameters_create()  # type: ignore[attr-defined]
+            self._tune_detector_params(self._params)
             self._detector = None
 
         self._marker_to_car: dict[int, str] = {
@@ -35,6 +37,18 @@ class MarkerTracker:
         self._homography: np.ndarray | None = None
         self._frame_size: tuple[int, int] | None = None
         self._calibrated_at = 0.0
+
+    @staticmethod
+    def _tune_detector_params(params: object) -> None:
+        """Improve detection of 20 mm car markers across 1.8m arena views."""
+        params.minMarkerPerimeterRate = 0.012  # type: ignore[attr-defined]
+        params.adaptiveThreshWinSizeMin = 3  # type: ignore[attr-defined]
+        params.adaptiveThreshWinSizeMax = 15  # type: ignore[attr-defined]
+        params.adaptiveThreshWinSizeStep = 4  # type: ignore[attr-defined]
+        params.perspectiveRemovePixelPerCell = 8  # type: ignore[attr-defined]
+        params.minCornerDistanceRate = 0.02  # type: ignore[attr-defined]
+        if hasattr(cv2.aruco, "CORNER_REFINE_SUBPIX"):
+            params.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX  # type: ignore[attr-defined]
 
     def _detect(self, gray: np.ndarray) -> tuple[list[np.ndarray], np.ndarray | None]:
         if self._detector is not None:

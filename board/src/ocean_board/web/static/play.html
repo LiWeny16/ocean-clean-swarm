@@ -1,0 +1,1765 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+  <meta name="theme-color" content="#0891b2" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>蓝色循环 · 地瓜号网页遥控</title>
+  <style>
+    :root {
+      --sky: #dff6fc;
+      --sea-top: #c3eff9;
+      --sea-bot: #eefaff;
+      --surface: rgba(255, 255, 255, 0.92);
+      --surface-solid: #ffffff;
+      --surface-alt: #f1f9fc;
+      --border: rgba(255, 255, 255, 0.95);
+      --line: #cce7f0;
+      --ink: #0f2f44;
+      --muted: #55788e;
+      --cyan: #00a8e8;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --crimson: #ef4444;
+      --purple: #8b5cf6;
+      --accent: #00a8e8;
+      --shadow: 0 8px 24px rgba(12, 74, 110, 0.10);
+      --safe-t: env(safe-area-inset-top, 0px);
+      --safe-r: env(safe-area-inset-right, 0px);
+      --safe-b: env(safe-area-inset-bottom, 0px);
+      --safe-l: env(safe-area-inset-left, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+      touch-action: manipulation;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+      color: var(--ink);
+      background: linear-gradient(165deg, var(--sky) 0%, var(--sea-top) 45%, var(--sea-bot) 100%);
+    }
+
+    /* Animated Ocean Background */
+    .ocean-bg {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 0;
+    }
+    .wave {
+      position: absolute;
+      left: -20%;
+      width: 140%;
+      height: 220px;
+      border-radius: 45%;
+      background: radial-gradient(circle at 50% 0%, rgba(0, 168, 232, 0.14), rgba(16, 185, 129, 0.04) 70%, transparent 100%);
+      animation: drift 12s ease-in-out infinite alternate;
+    }
+    .wave.w1 { top: -90px; }
+    .wave.w2 { bottom: -110px; animation-duration: 16s; animation-direction: alternate-reverse; background: radial-gradient(circle at 50% 100%, rgba(0, 168, 232, 0.18), transparent 70%); }
+    @keyframes drift {
+      from { transform: translateX(-4%) translateY(0) rotate(-1deg); }
+      to { transform: translateX(4%) translateY(8px) rotate(1deg); }
+    }
+
+    .app-shell {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      height: 100dvh;
+      padding: calc(8px + var(--safe-t)) calc(10px + var(--safe-r)) calc(8px + var(--safe-b)) calc(10px + var(--safe-l));
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    [hidden] { display: none !important; }
+
+    .glass-card {
+      background: var(--surface);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1.5px solid var(--border);
+      border-radius: 20px;
+      box-shadow: var(--shadow);
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      border: 1px solid var(--line);
+      background: var(--surface-alt);
+      color: var(--ink);
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .pill.accent { background: color-mix(in srgb, var(--accent) 14%, #fff); border-color: color-mix(in srgb, var(--accent) 45%, #fff); color: var(--accent); }
+    .pill.ok { background: rgba(16, 185, 129, 0.14); border-color: rgba(16, 185, 129, 0.45); color: #059669; }
+    .pill.warn { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.45); color: #b45309; }
+    .pill.err { background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.45); color: #dc2626; }
+    .pill.solid-danger { background: var(--crimson); border-color: var(--crimson); color: #fff; }
+    .pill.solid-accent { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; display: inline-block; }
+
+    button {
+      font: inherit;
+      border: 0;
+      background: none;
+      color: inherit;
+      padding: 0;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.45; cursor: default; }
+
+    /* ==================== HARBOR LOBBY ==================== */
+    #lobbyView {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .lobby-header {
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: rgba(0, 168, 232, 0.14);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      flex-shrink: 0;
+    }
+    .brand h1 { margin: 0; font-size: 17px; font-weight: 800; line-height: 1.2; }
+    .brand small { display: block; font-size: 11px; color: var(--muted); font-weight: 600; }
+
+    .header-pills {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .fleet-grid {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      overflow-y: auto;
+      padding: 2px;
+    }
+
+    .ship-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 12px 14px;
+      border-radius: 20px;
+      background: var(--surface);
+      border: 2px solid #fff;
+      box-shadow: var(--shadow);
+      transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+      text-align: left;
+    }
+    .ship-card.selectable:active { transform: scale(0.98); }
+    .ship-card.selected {
+      border-color: var(--card-accent, var(--cyan));
+      box-shadow: 0 10px 26px color-mix(in srgb, var(--card-accent, var(--cyan)) 28%, transparent);
+    }
+    .ship-card.dimmed { opacity: 0.68; }
+
+    .ship-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .ship-id-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .ship-badge {
+      padding: 3px 9px;
+      border-radius: 999px;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 800;
+      background: var(--card-accent, var(--cyan));
+      flex-shrink: 0;
+    }
+    .ship-title {
+      font-size: 15px;
+      font-weight: 800;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ship-nick {
+      font-size: 11px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .ship-mid {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .ship-stats {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .ship-stats b { color: var(--ink); }
+
+    .ship-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 800;
+      padding: 4px 10px;
+      border-radius: 999px;
+      width: fit-content;
+    }
+    .ship-status.open { background: rgba(16, 185, 129, 0.14); color: #059669; }
+    .ship-status.claimed { background: rgba(245, 158, 11, 0.14); color: #b45309; }
+    .ship-status.ai { background: rgba(139, 92, 246, 0.14); color: #6d28d9; }
+    .ship-status.off { background: #e2e8f0; color: #64748b; }
+
+    .lobby-footer {
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+    .nick-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .nick-wrap input {
+      width: 116px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: #fff;
+      font: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink);
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .cta-board {
+      flex: 1;
+      min-width: 190px;
+      padding: 12px 20px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 72%, #0284c7));
+      color: #fff;
+      font-size: 15px;
+      font-weight: 800;
+      text-align: center;
+      box-shadow: 0 8px 20px color-mix(in srgb, var(--accent) 36%, transparent);
+      transition: transform 0.12s ease;
+    }
+    .cta-board:active:not(:disabled) { transform: scale(0.98); }
+
+    /* ==================== COCKPIT ==================== */
+    #cockpitView {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .hud-bar {
+      padding: 6px 10px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+    .hud-spacer { flex: 1; min-width: 4px; }
+    .rtt-tag { font-family: ui-monospace, Menlo, monospace; font-size: 11px; font-weight: 800; color: #059669; }
+
+    .alert-pill {
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+      text-align: center;
+      color: #fff;
+      background: var(--crimson);
+      box-shadow: 0 4px 12px rgba(239, 68, 68, 0.28);
+      flex-shrink: 0;
+    }
+    .alert-pill.recovery { background: var(--amber); box-shadow: 0 4px 12px rgba(245, 158, 11, 0.28); }
+    .alert-pill.info { background: #fff; color: var(--ink); border: 1px solid var(--line); box-shadow: var(--shadow); }
+
+    .cockpit-main {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 0.72fr 1.56fr 0.72fr;
+      gap: 8px;
+      align-items: stretch;
+    }
+
+    .pad-card {
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      min-height: 0;
+      transition: opacity 0.18s ease;
+    }
+    .pad-card.disabled { opacity: 0.52; }
+
+    .stick-hdr {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--muted);
+    }
+    .stick-hdr .val { font-family: ui-monospace, Menlo, monospace; color: var(--accent); }
+
+    .center-stage {
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .map-card {
+      flex: 1;
+      min-height: 0;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      position: relative;
+    }
+    .map-wrap {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #109bc2;
+      border-radius: 14px;
+      overflow: hidden;
+      position: relative;
+    }
+    #miniArena {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    .action-dock {
+      padding: 6px 8px;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 5px;
+      flex-shrink: 0;
+      position: relative;
+    }
+    .gear-group { display: inline-flex; gap: 3px; }
+    .gear-btn {
+      padding: 4px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      border: 1px solid var(--line);
+      background: var(--surface-alt);
+      color: var(--muted);
+    }
+    .gear-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .light-pop {
+      position: absolute;
+      bottom: calc(100% + 6px);
+      left: 8px;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 6px;
+      box-shadow: 0 12px 30px rgba(15, 47, 68, 0.22);
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      z-index: 40;
+    }
+    .light-opt {
+      padding: 6px 8px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 800;
+      background: var(--surface-alt);
+      border: 1px solid var(--line);
+    }
+    .light-opt.active { background: var(--amber); color: #fff; border-color: var(--amber); }
+
+    /* Joysticks & Spin Pads */
+    .joy-area {
+      flex: 1;
+      width: 100%;
+      min-height: 92px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+      position: relative;
+    }
+    .joy-track-v {
+      width: 64px;
+      height: 100%;
+      max-height: 210px;
+      min-height: 96px;
+      border-radius: 999px;
+      background: linear-gradient(180deg, rgba(0, 168, 232, 0.14), rgba(255, 255, 255, 0.85), rgba(0, 168, 232, 0.14));
+      border: 2px solid color-mix(in srgb, var(--accent) 35%, #fff);
+      position: relative;
+      touch-action: none;
+      box-shadow: inset 0 2px 8px rgba(15, 47, 68, 0.08);
+    }
+    .joy-track-h {
+      width: 100%;
+      max-width: 210px;
+      height: 64px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, rgba(0, 168, 232, 0.14), rgba(255, 255, 255, 0.85), rgba(0, 168, 232, 0.14));
+      border: 2px solid color-mix(in srgb, var(--accent) 35%, #fff);
+      position: relative;
+      touch-action: none;
+      box-shadow: inset 0 2px 8px rgba(15, 47, 68, 0.08);
+    }
+    .joy-pad-2d {
+      width: min(100%, 168px);
+      aspect-ratio: 1 / 1;
+      border-radius: 50%;
+      background: radial-gradient(circle, #ffffff 10%, rgba(0, 168, 232, 0.12) 72%, rgba(0, 168, 232, 0.24) 100%);
+      border: 2.5px solid color-mix(in srgb, var(--accent) 42%, #fff);
+      position: relative;
+      touch-action: none;
+      box-shadow: inset 0 2px 10px rgba(15, 47, 68, 0.08);
+    }
+    .joy-cross {
+      position: absolute;
+      inset: 14%;
+      border-radius: 50%;
+      border: 1px dashed rgba(15, 47, 68, 0.14);
+      pointer-events: none;
+    }
+    .joy-knob {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 52px;
+      height: 52px;
+      margin-left: -26px;
+      margin-top: -26px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #fff, var(--accent) 70%);
+      border: 2.5px solid #fff;
+      box-shadow: 0 6px 14px color-mix(in srgb, var(--accent) 42%, transparent);
+      pointer-events: none;
+      will-change: transform;
+    }
+
+    .spin-btn {
+      width: 100%;
+      padding: 9px 10px;
+      border-radius: 14px;
+      background: var(--surface-alt);
+      border: 1.5px solid var(--line);
+      font-size: 12px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      touch-action: none;
+      transition: background 0.1s ease, color 0.1s ease;
+    }
+    .spin-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    .omni-spin-stack {
+      flex: 1;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .omni-spin-stack .spin-btn { flex: 1; font-size: 13px; }
+
+    .face-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .tracks-readout {
+      font-family: ui-monospace, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--accent);
+    }
+
+    .map-toggle-btn { display: none; }
+
+    /* Portrait Phone Layout: stacked so you can hold vertically and drive immediately after QR scan */
+    @media (orientation: portrait), (max-width: 720px) {
+      .fleet-grid { grid-template-columns: 1fr; }
+      .cockpit-main {
+        grid-template-columns: 1fr 1fr;
+        grid-template-rows: auto auto 1fr;
+        gap: 7px;
+      }
+      .center-stage {
+        grid-column: 1 / -1;
+        grid-row: 1;
+      }
+      .map-card { height: 158px; flex: none; }
+      .map-card.collapsed { display: none; }
+      .map-toggle-btn { display: inline-flex; }
+      #leftPad { grid-column: 1; grid-row: 2 / span 2; }
+      #rightPad { grid-column: 2; grid-row: 2 / span 2; }
+      .joy-track-v { max-height: 155px; min-height: 115px; }
+      .joy-track-h { height: 60px; }
+    }
+
+    /* Short Landscape Phones */
+    @media (orientation: landscape) and (max-height: 460px) {
+      .app-shell { padding: 4px calc(8px + var(--safe-r)) 4px calc(8px + var(--safe-l)); gap: 4px; }
+      .hud-bar { padding: 4px 8px; }
+      .pad-card { padding: 6px 8px; }
+      .joy-knob { width: 44px; height: 44px; margin-left: -22px; margin-top: -22px; }
+      .spin-btn { padding: 6px 8px; }
+    }
+
+    /* Modal / Finish Overlay */
+    .finish-banner {
+      position: fixed;
+      top: calc(56px + var(--safe-t));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 50;
+      padding: 10px 18px;
+      border-radius: 999px;
+      background: rgba(15, 47, 68, 0.92);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 800;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      white-space: nowrap;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: calc(16px + var(--safe-b));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 80;
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: rgba(15, 47, 68, 0.90);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div class="ocean-bg" aria-hidden="true">
+    <div class="wave w1"></div>
+    <div class="wave w2"></div>
+  </div>
+
+  <div class="app-shell">
+    <!-- ==================== VIEW 1: HARBOR LOBBY ==================== -->
+    <section id="lobbyView">
+      <header class="glass-card lobby-header">
+        <div class="brand">
+          <div class="brand-icon">🚢</div>
+          <div>
+            <h1>蓝色循环 · 地瓜号海港</h1>
+            <small id="lobbySub">正在连接场地主控…</small>
+          </div>
+        </div>
+        <div class="header-pills">
+          <span id="lobbyDogPill" class="pill">🐶 机器狗离线</span>
+          <button id="lobbyConnPill" class="pill warn" type="button"><span class="dot"></span><span id="lobbyConnText">连接中</span></button>
+          <button id="soundToggleLobby" class="pill" type="button" title="音效开关">🔊 音效</button>
+        </div>
+      </header>
+
+      <div id="fleetGrid" class="fleet-grid"></div>
+
+      <footer class="glass-card lobby-footer">
+        <label class="nick-wrap">
+          船长代号
+          <input id="nickInput" maxlength="16" placeholder="小海豚" />
+        </label>
+        <button id="boardBtn" class="cta-board" type="button" disabled>请选择一艘空闲小船</button>
+      </footer>
+    </section>
+
+    <!-- ==================== VIEW 2: COCKPIT ==================== -->
+    <section id="cockpitView" hidden>
+      <header class="glass-card hud-bar">
+        <button id="backBtn" class="pill" type="button">← 返港</button>
+        <span id="shipJersey" class="pill solid-accent">A1 · 地瓜1号</span>
+        <button id="modePill" class="pill accent" type="button"><span class="dot"></span><span id="modeText">自由试驾</span></button>
+        <span id="scorePill" class="pill warn">0分 · 总0</span>
+        <button id="hudDogBtn" class="pill" type="button">🐶 离线</button>
+        <span class="hud-spacer"></span>
+        <button id="mapToggleBtn" class="pill map-toggle-btn" type="button">🗺️ 地图</button>
+        <button id="layoutToggleBtn" class="pill accent" type="button">🎮 双杆</button>
+        <button id="soundToggleHud" class="pill" type="button">🔊</button>
+        <button id="fsBtn" class="pill" type="button" hidden>⛶</button>
+        <span id="rttTag" class="rtt-tag" hidden>--ms</span>
+      </header>
+
+      <div id="alertPill" class="alert-pill" hidden></div>
+
+      <main class="cockpit-main">
+        <!-- LEFT PAD -->
+        <section id="leftPad" class="glass-card pad-card">
+          <div class="stick-hdr">
+            <span id="leftTitle">推进动力</span>
+            <span id="leftVal" class="val">+0%</span>
+          </div>
+          <div id="leftJoyArea" class="joy-area"></div>
+          <button id="leftSpinBtn" class="spin-btn" type="button">↺ 原地左旋</button>
+          <div id="omniHint" class="stick-hdr" style="justify-content:center;" hidden>
+            <span>单指 360° 差速推球</span>
+          </div>
+        </section>
+
+        <!-- CENTER STAGE -->
+        <section class="center-stage">
+          <div id="mapCard" class="glass-card map-card">
+            <div class="map-wrap">
+              <canvas id="miniArena" width="720" height="360"></canvas>
+            </div>
+          </div>
+
+          <div class="glass-card action-dock">
+            <div class="gear-group" role="group" aria-label="速度档位">
+              <button class="gear-btn" data-speed="0.5" type="button">慢</button>
+              <button class="gear-btn" data-speed="0.75" type="button">标</button>
+              <button class="gear-btn active" data-speed="1.0" type="button">全</button>
+            </div>
+            <button id="lightBtn" class="pill warn" type="button">💡 w2</button>
+            <button id="shakeBtn" class="pill accent" type="button">〰️ 摇一摇</button>
+            <button id="danceBtn" class="pill accent" type="button">🎵 跳舞</button>
+            <button id="cheerBtn" class="pill ok" type="button">🐶 加油</button>
+            <span class="hud-spacer"></span>
+            <button id="estopBtn" class="pill solid-danger" type="button">⚓ 急停</button>
+
+            <div id="lightPop" class="light-pop" hidden></div>
+          </div>
+        </section>
+
+        <!-- RIGHT PAD -->
+        <section id="rightPad" class="glass-card pad-card">
+          <div id="rightStickHeader" class="stick-hdr">
+            <span id="rightTitle">差速舵向</span>
+            <span id="rightVal" class="val">+0%</span>
+          </div>
+          <div id="rightJoyArea" class="joy-area"></div>
+          <button id="rightSpinBtn" class="spin-btn" type="button">↻ 原地右旋</button>
+
+          <div id="omniRightPanel" class="omni-spin-stack" hidden>
+            <div class="face-row">
+              <div id="cockpitFace"></div>
+              <div>
+                <div id="omniShipTitle" style="font-size:12px;font-weight:800;">地瓜1号</div>
+                <div id="tracksReadout" class="tracks-readout">L+0 R+0</div>
+              </div>
+            </div>
+            <button id="omniSpinL" class="spin-btn" type="button">↺ 按住原地左旋</button>
+            <button id="omniSpinR" class="spin-btn" type="button">↻ 按住原地右旋</button>
+          </div>
+        </section>
+      </main>
+    </section>
+  </div>
+
+  <div id="finishBanner" class="finish-banner" hidden>
+    <span id="finishText">比赛结束！</span>
+    <button id="finishClose" class="pill accent" type="button">知道了</button>
+  </div>
+  <div id="toast" class="toast"></div>
+
+  <script>
+    (() => {
+      const MAP = __ARENA_JSON__;
+      const CAR_SIZE = __CAR_SIZE__;
+      const SPAWNS = __SPAWNS_JSON__;
+      const WS_PORT = __WS_PORT__;
+      const RDK_IP = "__RDK_IP__";
+      const WIFI_SSID = "__WIFI_SSID__";
+
+      const FLEET_META = {
+        A1: { id: "A1", title: "地瓜1号", nick: "晴海蓝", accent: "#00a8e8" },
+        A2: { id: "A2", title: "地瓜2号", nick: "翠浪绿", accent: "#10b981" },
+        A3: { id: "A3", title: "地瓜3号", nick: "金沙黄", accent: "#f59e0b" },
+        A4: { id: "A4", title: "地瓜4号", nick: "珊瑚红", accent: "#ff5964" },
+      };
+      const ORDER = Object.keys(SPAWNS).length ? Object.keys(SPAWNS) : ["A1", "A2", "A3", "A4"];
+
+      const MOVE_THROTTLE_MS = 45;
+      const KEEPALIVE_MS = 60;
+      const DEADZONE = 0.08;
+
+      const $ = (id) => document.getElementById(id);
+      const escHtml = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+      }[ch]));
+      const lobbyView = $("lobbyView");
+      const cockpitView = $("cockpitView");
+
+      // Persistent player prefs
+      let clientName = localStorage.getItem("digua_nick") || `玩家-${Math.floor(1000 + Math.random() * 9000)}`;
+      let controlLayout = localStorage.getItem("digua_layout") === "omni" ? "omni" : "twin";
+      let soundEnabled = localStorage.getItem("digua_sound") !== "0";
+      let mapCollapsed = false;
+
+      $("nickInput").value = clientName;
+      $("nickInput").addEventListener("input", () => {
+        const val = $("nickInput").value.trim();
+        if (val) {
+          clientName = val;
+          localStorage.setItem("digua_nick", val);
+        }
+      });
+
+      // Audio + Haptics
+      let audioCtx = null;
+      function unlockAudio() {
+        if (!soundEnabled) return;
+        if (!audioCtx) {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (Ctx) audioCtx = new Ctx();
+        }
+        if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+      }
+      function playTone(freq, dur = 0.07, type = "sine", vol = 0.06) {
+        if (!soundEnabled || !audioCtx) return;
+        try {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+          gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start();
+          osc.stop(audioCtx.currentTime + dur);
+        } catch {}
+      }
+      function haptic(ms) {
+        try { if (navigator.vibrate) navigator.vibrate(ms); } catch {}
+      }
+      function updateSoundButtons() {
+        $("soundToggleLobby").textContent = soundEnabled ? "🔊 音效" : "🔇 静音";
+        $("soundToggleHud").textContent = soundEnabled ? "🔊" : "🔇";
+      }
+      function toggleSound() {
+        soundEnabled = !soundEnabled;
+        localStorage.setItem("digua_sound", soundEnabled ? "1" : "0");
+        updateSoundButtons();
+        if (soundEnabled) { unlockAudio(); playTone(660, 0.08); }
+      }
+      $("soundToggleLobby").onclick = toggleSound;
+      $("soundToggleHud").onclick = toggleSound;
+      updateSoundButtons();
+
+      // Toast
+      let toastTimer = null;
+      function showToast(msg, ms = 2200) {
+        const t = $("toast");
+        t.textContent = msg;
+        t.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => t.classList.remove("show"), ms);
+      }
+
+      // Digua SVG Face
+      function renderFaceSvg(expr, accent, size = 48) {
+        let eyes = `<circle cx="17" cy="20" r="3" fill="#0f2f44"/><circle cx="31" cy="20" r="3" fill="#0f2f44"/>`;
+        let mouth = `<path d="M18 28 Q24 33 30 28" stroke="#0f2f44" stroke-width="2.6" stroke-linecap="round" fill="none"/>`;
+        if (expr === "laughing" || expr === "happy") {
+          eyes = `<path d="M13 21 Q17 16 21 21" stroke="#0f2f44" stroke-width="2.6" stroke-linecap="round" fill="none"/><path d="M27 21 Q31 16 35 21" stroke="#0f2f44" stroke-width="2.6" stroke-linecap="round" fill="none"/>`;
+          mouth = `<path d="M16 27 Q24 36 32 27 Z" fill="#ef4444" stroke="#0f2f44" stroke-width="2"/>`;
+        } else if (expr === "loving") {
+          eyes = `<path d="M14 19 c0-2.5 3-2.5 3 0 c0-2.5 3-2.5 3 0 c0 2.5-3 4.5-3 4.5 s-3-2-3-4.5z" fill="#ff5964"/><path d="M28 19 c0-2.5 3-2.5 3 0 c0-2.5 3-2.5 3 0 c0 2.5-3 4.5-3 4.5 s-3-2-3-4.5z" fill="#ff5964"/>`;
+        } else if (expr === "shocked") {
+          eyes = `<circle cx="17" cy="20" r="4" fill="#fff" stroke="#ef4444" stroke-width="2"/><circle cx="17" cy="20" r="1.6" fill="#0f2f44"/><circle cx="31" cy="20" r="4" fill="#fff" stroke="#ef4444" stroke-width="2"/><circle cx="31" cy="20" r="1.6" fill="#0f2f44"/>`;
+          mouth = `<circle cx="24" cy="30" r="3.5" fill="#0f2f44"/>`;
+        } else if (expr === "thinking") {
+          eyes = `<rect x="14" y="18" width="6" height="3.5" rx="1.5" fill="#6d28d9"/><rect x="28" y="18" width="6" height="3.5" rx="1.5" fill="#6d28d9"/>`;
+          mouth = `<line x1="18" y1="29" x2="30" y2="29" stroke="#0f2f44" stroke-width="2.4" stroke-linecap="round"/>`;
+        } else if (expr === "sleepy") {
+          eyes = `<line x1="14" y1="20" x2="20" y2="20" stroke="#64748b" stroke-width="2.5" stroke-linecap="round"/><line x1="28" y1="20" x2="34" y2="20" stroke="#64748b" stroke-width="2.5" stroke-linecap="round"/>`;
+          mouth = `<circle cx="24" cy="29" r="2.2" fill="#64748b"/>`;
+        }
+        return `<svg width="${size}" height="${size}" viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="3" y="4" width="42" height="40" rx="14" fill="${accent}22" stroke="${accent}" stroke-width="2.5"/>
+          <rect x="7" y="8" width="34" height="32" rx="10" fill="#ffffff"/>
+          ${eyes}${mouth}
+        </svg>`;
+      }
+
+      // State
+      let ws = null;
+      let wsConnected = false;
+      let arenaState = null;
+      let previewCarId = null;
+      let boardingCarId = null;
+      let boundCarId = null;
+      let selectedSpeed = 1.0;
+      let selectedLight = 2;
+      let faceReaction = null;
+      let faceTimer = null;
+      let prevPenalty = "NORMAL";
+      let wakeLock = null;
+      let rttMs = null;
+      let pingTimer = null;
+      let reconnectTimer = null;
+
+      // Motion state
+      let joyX = 0, joyY = 0;
+      let spinDir = 0;
+      let lastSent = [0, 0];
+      let lastMoveMs = 0;
+      let throttleTimer = null;
+      let keepaliveTimer = null;
+
+      function setAccent(color) {
+        document.documentElement.style.setProperty("--accent", color);
+      }
+
+      function sendJson(obj) {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify(obj));
+          return true;
+        }
+        return false;
+      }
+
+      function canDriveNow() {
+        if (!wsConnected || !boundCarId || !arenaState) return false;
+        const c = arenaState.cars?.[boundCarId];
+        if (!c || !c.online || c.locked || c.penalty_state === "PENALTY") return false;
+        return arenaState.match_state === "running" || arenaState.match_state === "idle";
+      }
+
+      function sendImmediateMove(x, y) {
+        const rx = Math.round(Math.max(-1, Math.min(1, x)) * 1000) / 1000;
+        const ry = Math.round(Math.max(-1, Math.min(1, y)) * 1000) / 1000;
+        lastSent = [rx, ry];
+        lastMoveMs = performance.now();
+        if (boundCarId) sendJson({ type: "move", x: rx, y: ry });
+      }
+
+      function stopKeepalive() {
+        if (keepaliveTimer) { clearInterval(keepaliveTimer); keepaliveTimer = null; }
+        if (throttleTimer) { clearTimeout(throttleTimer); throttleTimer = null; }
+      }
+
+      function ensureKeepalive() {
+        if (keepaliveTimer) return;
+        keepaliveTimer = setInterval(() => {
+          if (!canDriveNow()) {
+            stopMotion();
+            return;
+          }
+          if (spinDir !== 0) {
+            sendImmediateMove(spinDir, 0);
+          } else if (joyX !== 0 || joyY !== 0) {
+            sendImmediateMove(joyX, joyY);
+          } else {
+            stopKeepalive();
+          }
+        }, KEEPALIVE_MS);
+      }
+
+      function dispatchThrottled(x, y) {
+        if (x === 0 && y === 0) {
+          stopKeepalive();
+          if (lastSent[0] !== 0 || lastSent[1] !== 0) sendImmediateMove(0, 0);
+          return;
+        }
+        if (!canDriveNow()) return;
+        ensureKeepalive();
+        const now = performance.now();
+        const elapsed = now - lastMoveMs;
+        if (elapsed >= MOVE_THROTTLE_MS) {
+          if (throttleTimer) { clearTimeout(throttleTimer); throttleTimer = null; }
+          sendImmediateMove(x, y);
+        } else {
+          if (throttleTimer) clearTimeout(throttleTimer);
+          throttleTimer = setTimeout(() => {
+            throttleTimer = null;
+            if (spinDir === 0 && (joyX !== 0 || joyY !== 0) && canDriveNow()) {
+              sendImmediateMove(joyX, joyY);
+            }
+          }, Math.max(4, MOVE_THROTTLE_MS - elapsed));
+        }
+      }
+
+      function stopMotion() {
+        joyX = 0; joyY = 0; spinDir = 0;
+        stopKeepalive();
+        if (lastSent[0] !== 0 || lastSent[1] !== 0) sendImmediateMove(0, 0);
+        updateStickVisuals();
+      }
+
+      function setSpinHold(dir) {
+        const next = dir < 0 ? -1 : dir > 0 ? 1 : 0;
+        if (spinDir === next) return;
+        spinDir = next;
+        stopKeepalive();
+        if (next === 0) {
+          if (canDriveNow()) {
+            sendImmediateMove(joyX, joyY);
+            if (joyX !== 0 || joyY !== 0) ensureKeepalive();
+          } else {
+            sendImmediateMove(0, 0);
+          }
+        } else if (canDriveNow()) {
+          haptic(14);
+          playTone(420, 0.04);
+          sendImmediateMove(next, 0);
+          ensureKeepalive();
+        }
+        updateStickVisuals();
+      }
+
+      function triggerFace(expr) {
+        faceReaction = expr;
+        clearTimeout(faceTimer);
+        faceTimer = setTimeout(() => { faceReaction = null; renderCockpit(); }, 1800);
+        renderCockpit();
+      }
+
+      // WebSocket Connection
+      function connectWs() {
+        clearTimeout(reconnectTimer);
+        const host = location.hostname || RDK_IP || "127.0.0.1";
+        const url = `ws://${host}:${WS_PORT}/ws/app`;
+        try {
+          ws = new WebSocket(url);
+        } catch {
+          scheduleReconnect();
+          return;
+        }
+        ws.onopen = () => {
+          wsConnected = true;
+          clearInterval(pingTimer);
+          sendJson({ type: "ping", ts: Date.now() });
+          pingTimer = setInterval(() => sendJson({ type: "ping", ts: Date.now() }), 2000);
+          renderLobby();
+          renderCockpit();
+        };
+        ws.onclose = () => {
+          wsConnected = false;
+          clearInterval(pingTimer);
+          stopMotion();
+          if (boundCarId || boardingCarId) {
+            boundCarId = null;
+            boardingCarId = null;
+            switchView("lobby");
+            showToast("与主控断开，已自动释放船位");
+          }
+          renderLobby();
+          renderCockpit();
+          scheduleReconnect();
+        };
+        ws.onmessage = (ev) => {
+          let msg;
+          try { msg = JSON.parse(ev.data); } catch { return; }
+          if (msg.type === "pong") {
+            if (typeof msg.ts === "number" && msg.ts > 0) {
+              rttMs = Math.max(1, Date.now() - msg.ts);
+              $("rttTag").hidden = false;
+              $("rttTag").textContent = `${rttMs}ms`;
+            }
+          } else if (msg.type === "bind_ack") {
+            boardingCarId = null;
+            if (msg.ok) {
+              boundCarId = msg.car_id;
+              const meta = FLEET_META[boundCarId] || { accent: "#00a8e8" };
+              setAccent(meta.accent);
+              switchView("cockpit");
+              playTone(587, 0.08);
+              setTimeout(() => playTone(880, 0.12), 70);
+              haptic([20, 30, 30]);
+              requestWakeLock();
+              showToast(`已登船 ${boundCarId}！开始驾驶`);
+            } else {
+              playTone(220, 0.14, "sawtooth");
+              showToast(msg.message || "选船失败，请换一艘试试");
+            }
+            renderLobby();
+            renderCockpit();
+          } else if (msg.type === "error") {
+            if (msg.code === "lan_required") {
+              showToast(`请先连接内网 Wi-Fi：${WIFI_SSID}`, 5000);
+            } else if (msg.code === "car_not_bound" && boundCarId) {
+              boundCarId = null;
+              switchView("lobby");
+              showToast("船位已释放，请重新登船");
+            }
+          } else if (msg.type === "arena_state") {
+            arenaState = msg;
+            if (boundCarId && msg.bound_car !== boundCarId) {
+              // Server released our seat (e.g. role switched to AI)
+              stopMotion();
+              boundCarId = null;
+              switchView("lobby");
+              showToast("当前席位已切换，请重新选择小船");
+            }
+            renderLobby();
+            renderCockpit();
+            drawMiniArena();
+          }
+        };
+      }
+
+      function scheduleReconnect() {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(connectWs, 1500);
+      }
+
+      async function requestWakeLock() {
+        try {
+          if ("wakeLock" in navigator && !wakeLock) {
+            wakeLock = await navigator.wakeLock.request("screen");
+            wakeLock.addEventListener("release", () => { wakeLock = null; });
+          }
+        } catch {}
+      }
+      function releaseWakeLock() {
+        try { if (wakeLock) { wakeLock.release(); wakeLock = null; } } catch {}
+      }
+
+      function switchView(mode) {
+        const isCockpit = mode === "cockpit";
+        lobbyView.hidden = isCockpit;
+        cockpitView.hidden = !isCockpit;
+        if (!isCockpit) {
+          setAccent("#00a8e8");
+          $("finishBanner").hidden = true;
+          releaseWakeLock();
+        } else {
+          buildControls();
+          requestAnimationFrame(() => drawMiniArena());
+        }
+      }
+
+      // ==================== RENDER LOBBY ====================
+      function renderLobby() {
+        const connPill = $("lobbyConnPill");
+        const connText = $("lobbyConnText");
+        if (wsConnected) {
+          connPill.className = "pill ok";
+          connText.textContent = rttMs ? `已连接 ${rttMs}ms` : "主控已连接";
+        } else {
+          connPill.className = "pill warn";
+          connText.textContent = "重连中…";
+        }
+
+        const dogOnline = Boolean(arenaState?.dog?.online);
+        const dogPill = $("lobbyDogPill");
+        dogPill.className = dogOnline ? "pill ok" : "pill";
+        dogPill.textContent = dogOnline ? "🐶 机器狗在线" : "🐶 机器狗离线";
+
+        const cars = arenaState?.cars || {};
+        const onlineCount = ORDER.filter((cid) => cars[cid]?.online).length;
+        const phaseMap = {
+          idle: "自由试驾就绪",
+          preparing: "赛场准备中",
+          running: `竞赛中 · ${Math.ceil(arenaState?.remaining_s || 0)}s`,
+          paused: "比赛暂停",
+          finished: "比赛结束",
+        };
+        const phase = arenaState ? (phaseMap[arenaState.match_state] || arenaState.match_state) : "等待同步";
+        $("lobbySub").textContent = wsConnected
+          ? `${phase} · ${onlineCount}/${ORDER.length} 船在线`
+          : `请确认手机已连接 Wi-Fi「${WIFI_SSID}」`;
+
+        // Auto pick first joinable ship if current selection isn't joinable
+        if (!previewCarId || !cars[previewCarId]?.joinable) {
+          previewCarId = ORDER.find((cid) => cars[cid]?.joinable) || previewCarId || ORDER[0];
+        }
+
+        const grid = $("fleetGrid");
+        grid.replaceChildren();
+        for (const cid of ORDER) {
+          const meta = FLEET_META[cid] || { id: cid, title: cid, nick: "探索号", accent: "#00a8e8" };
+          const c = cars[cid];
+          const online = Boolean(c?.online);
+          const joinable = Boolean(c?.joinable);
+          const claimed = c?.claimed_by || "";
+          const isAi = c?.control_mode === "ai";
+          const isSel = previewCarId === cid && joinable;
+
+          const card = document.createElement("button");
+          card.type = "button";
+          card.className = `ship-card ${joinable ? "selectable" : "dimmed"} ${isSel ? "selected" : ""}`;
+          card.style.setProperty("--card-accent", meta.accent);
+
+          let statusCls = "off", statusText = "离线未连接";
+          let faceExpr = "sleepy";
+          if (online) {
+            if (joinable) {
+              statusCls = "open"; statusText = isSel ? "已选中 · 可登船" : "空闲 · 点击试摇";
+              faceExpr = isSel ? "loving" : "happy";
+            } else if (claimed) {
+              statusCls = "claimed"; statusText = `船长: ${claimed}`;
+              faceExpr = "cool";
+            } else if (isAi) {
+              statusCls = "ai"; statusText = "AI 自动托管";
+              faceExpr = "thinking";
+            } else {
+              statusCls = "off"; statusText = "暂不可认领";
+            }
+          }
+
+          const bat = (c && c.battery_pct >= 0) ? `${c.battery_pct}%` : "--";
+          const score = c ? c.score : 0;
+          const displayName = c?.display_name || meta.title;
+
+          card.innerHTML = `
+            <div class="ship-top">
+              <div class="ship-id-row">
+                <span class="ship-badge">${escHtml(cid)}</span>
+                <div>
+                  <div class="ship-title">${escHtml(displayName)}</div>
+                  <div class="ship-nick">${escHtml(meta.nick)}</div>
+                </div>
+              </div>
+              <span class="ship-status ${statusCls}">${escHtml(statusText)}</span>
+            </div>
+            <div class="ship-mid">
+              <div class="ship-stats">
+                <span>电量 <b>${escHtml(bat)}</b> · 信号 <b>${online && c.rssi ? escHtml(c.rssi) + "dBm" : "--"}</b></span>
+                <span>本局积分 <b>${escHtml(score)}</b> 分</span>
+              </div>
+              ${renderFaceSvg(faceExpr, meta.accent, 48)}
+            </div>
+          `;
+
+          card.onclick = () => {
+            unlockAudio();
+            previewCarId = cid;
+            if (joinable) {
+              playTone(520, 0.05);
+              haptic(12);
+              sendJson({ type: "preview_car", car_id: cid });
+            } else {
+              showToast(online ? (claimed ? `${displayName} 正由 ${claimed} 驾驶` : `${displayName} 当前为 AI 托管`) : `${displayName} 当前离线`);
+            }
+            renderLobby();
+          };
+          grid.appendChild(card);
+        }
+
+        const selCar = cars[previewCarId];
+        const selMeta = FLEET_META[previewCarId] || { title: previewCarId };
+        const canBoard = wsConnected && !boardingCarId && Boolean(selCar?.joinable);
+        const btn = $("boardBtn");
+        btn.disabled = !canBoard;
+        if (boardingCarId) {
+          btn.textContent = `正在登船 ${boardingCarId}…`;
+        } else if (!wsConnected) {
+          btn.textContent = "等待连接 RDK 主控…";
+        } else if (selCar?.joinable) {
+          btn.textContent = `确认登船 · 驾驶 ${selCar.display_name || selMeta.title}`;
+        } else {
+          btn.textContent = "暂无可认领的在线小船";
+        }
+      }
+
+      $("lobbyConnPill").onclick = () => {
+        unlockAudio();
+        if (ws) { try { ws.close(); } catch {} }
+        connectWs();
+        showToast("正在重连主控…");
+      };
+
+      $("boardBtn").onclick = () => {
+        unlockAudio();
+        if (!previewCarId || boardingCarId) return;
+        const nick = $("nickInput").value.trim() || clientName;
+        clientName = nick;
+        localStorage.setItem("digua_nick", nick);
+        boardingCarId = previewCarId;
+        renderLobby();
+        sendJson({ type: "bind_car", car_id: previewCarId, client_name: nick });
+      };
+
+      // ==================== RENDER COCKPIT ====================
+      function renderCockpit() {
+        if (!boundCarId || cockpitView.hidden) return;
+        const meta = FLEET_META[boundCarId] || { id: boundCarId, title: boundCarId, accent: "#00a8e8" };
+        const c = arenaState?.cars?.[boundCarId];
+        const ms = arenaState?.match_state || "idle";
+        const pen = c?.penalty_state || "NORMAL";
+        const driveOk = canDriveNow();
+
+        if (pen === "PENALTY" && prevPenalty !== "PENALTY") {
+          haptic([60, 40, 60]);
+          playTone(190, 0.16, "square");
+        }
+        prevPenalty = pen;
+        if (!driveOk && (joyX !== 0 || joyY !== 0 || spinDir !== 0)) stopMotion();
+
+        $("shipJersey").textContent = `${boundCarId} · ${c?.display_name || meta.title}`;
+        $("omniShipTitle").textContent = c?.display_name || meta.title;
+
+        const modePill = $("modePill");
+        const modeText = $("modeText");
+        if (!wsConnected) { modePill.className = "pill warn"; modeText.textContent = "主控重连…"; }
+        else if (!c?.online) { modePill.className = "pill err"; modeText.textContent = "小车离线"; }
+        else if (pen === "PENALTY") { modePill.className = "pill err"; modeText.textContent = "罚时锁定"; }
+        else if (ms === "running") { modePill.className = "pill ok"; modeText.textContent = `竞赛 ${Math.ceil(arenaState?.remaining_s || 0)}s`; }
+        else if (ms === "paused") { modePill.className = "pill warn"; modeText.textContent = "比赛暂停"; }
+        else if (ms === "preparing") { modePill.className = "pill warn"; modeText.textContent = "赛场准备"; }
+        else if (ms === "finished") { modePill.className = "pill"; modeText.textContent = "竞赛结束"; }
+        else { modePill.className = "pill accent"; modeText.textContent = "自由试驾"; }
+
+        const lb = arenaState?.leaderboard || [];
+        const myLb = lb.find((r) => r.car_id === boundCarId);
+        const myScore = myLb ? myLb.score : (c?.score || 0);
+        const rankStr = myLb ? ` #${myLb.rank}` : "";
+        $("scorePill").textContent = `${myScore}分${rankStr} · 总${arenaState?.scores?.total || 0}`;
+
+        const dogOn = Boolean(arenaState?.dog?.online);
+        $("hudDogBtn").className = dogOn ? "pill ok" : "pill";
+        $("hudDogBtn").textContent = dogOn ? "🐶 在线" : "🐶 离线";
+
+        const alertPill = $("alertPill");
+        if (pen === "PENALTY") {
+          alertPill.hidden = false;
+          alertPill.className = "alert-pill";
+          alertPill.textContent = `触碰漩涡/浮标！停机罚时 ${Number(c?.penalty_remaining_s || 3).toFixed(1)}s（底盘红闪 w9）`;
+        } else if (pen === "RECOVERY") {
+          alertPill.hidden = false;
+          alertPill.className = "alert-pill recovery";
+          alertPill.textContent = "低速脱困保护 50% · 暂不可得分 · 请驶回安全区（底盘白闪 w10）";
+        } else if (arenaState?.last_error) {
+          alertPill.hidden = false;
+          alertPill.className = "alert-pill info";
+          alertPill.textContent = arenaState.last_error;
+        } else {
+          alertPill.hidden = true;
+        }
+
+        $("leftPad").classList.toggle("disabled", !driveOk);
+        $("rightPad").classList.toggle("disabled", !driveOk);
+        $("shakeBtn").disabled = !driveOk;
+        $("danceBtn").disabled = !driveOk;
+
+        const expr = faceReaction
+          || (!c?.online ? "sleepy"
+            : pen === "PENALTY" ? "shocked"
+            : pen === "RECOVERY" ? "thinking"
+            : ms === "running" ? "cool" : "happy");
+        $("cockpitFace").innerHTML = renderFaceSvg(expr, meta.accent, 42);
+
+        if (ms === "finished") {
+          const winners = lb.filter((r) => r.rank === 1).map((r) => r.car_id).join("、") || "--";
+          $("finishText").textContent = `比赛结束！冠军：${winners} · 我的名次 ${rankStr || "-"} (${myScore}分)`;
+          $("finishBanner").hidden = false;
+        } else {
+          $("finishBanner").hidden = true;
+        }
+      }
+
+      $("finishClose").onclick = () => ($("finishBanner").hidden = true);
+
+      // ==================== CONTROLS & JOYSTICKS ====================
+      function updateStickVisuals() {
+        const leftKnob = $("leftKnob");
+        const rightKnob = $("rightKnob");
+        if (controlLayout === "twin") {
+          $("leftVal").textContent = `${joyY >= 0 ? "+" : ""}${Math.round(joyY * 100)}%`;
+          $("rightVal").textContent = `${joyX >= 0 ? "+" : ""}${Math.round(joyX * 100)}%`;
+          if (leftKnob) {
+            const track = leftKnob.parentElement;
+            const maxY = Math.max(20, (track.clientHeight - leftKnob.offsetHeight) / 2);
+            leftKnob.style.transform = `translate3d(0px, ${(-joyY * maxY).toFixed(1)}px, 0)`;
+          }
+          if (rightKnob) {
+            const track = rightKnob.parentElement;
+            const maxX = Math.max(20, (track.clientWidth - rightKnob.offsetWidth) / 2);
+            rightKnob.style.transform = `translate3d(${(joyX * maxX).toFixed(1)}px, 0px, 0)`;
+          }
+        } else {
+          $("leftVal").textContent = `X${joyX >= 0 ? "+" : ""}${joyX.toFixed(1)} Y${joyY >= 0 ? "+" : ""}${joyY.toFixed(1)}`;
+          if (leftKnob) {
+            const pad = leftKnob.parentElement;
+            const maxR = Math.max(20, (pad.clientWidth - leftKnob.offsetWidth) / 2);
+            leftKnob.style.transform = `translate3d(${(joyX * maxR).toFixed(1)}px, ${(-joyY * maxR).toFixed(1)}px, 0)`;
+          }
+          const effX = spinDir !== 0 ? spinDir : joyX;
+          const effY = spinDir !== 0 ? 0 : joyY;
+          const lPct = Math.round(Math.max(-1, Math.min(1, effY + effX)) * selectedSpeed * 100);
+          const rPct = Math.round(Math.max(-1, Math.min(1, effY - effX)) * selectedSpeed * 100);
+          $("tracksReadout").textContent = `L${lPct >= 0 ? "+" : ""}${lPct} R${rPct >= 0 ? "+" : ""}${rPct}`;
+        }
+        $("leftSpinBtn").classList.toggle("active", spinDir === -1);
+        $("rightSpinBtn").classList.toggle("active", spinDir === 1);
+        $("omniSpinL").classList.toggle("active", spinDir === -1);
+        $("omniSpinR").classList.toggle("active", spinDir === 1);
+      }
+
+      function attachJoystick(el, mode, onChange) {
+        let activePtr = null;
+        const updateFromEvent = (e) => {
+          const rect = el.getBoundingClientRect();
+          const cx = rect.left + rect.width / 2;
+          const cy = rect.top + rect.height / 2;
+          const knobPx = 52;
+          let nx = 0, ny = 0;
+          if (mode === "v") {
+            const maxR = Math.max(20, (rect.height - knobPx) / 2);
+            ny = Math.max(-1, Math.min(1, (cy - e.clientY) / maxR));
+            if (Math.abs(ny) < DEADZONE) ny = 0;
+          } else if (mode === "h") {
+            const maxR = Math.max(20, (rect.width - knobPx) / 2);
+            nx = Math.max(-1, Math.min(1, (e.clientX - cx) / maxR));
+            if (Math.abs(nx) < DEADZONE) nx = 0;
+          } else {
+            const maxR = Math.max(20, (Math.min(rect.width, rect.height) - knobPx) / 2);
+            let dx = (e.clientX - cx) / maxR;
+            let dy = (cy - e.clientY) / maxR;
+            const mag = Math.hypot(dx, dy);
+            if (mag < DEADZONE) {
+              nx = 0; ny = 0;
+            } else {
+              if (mag > 1) { dx /= mag; dy /= mag; }
+              nx = dx; ny = dy;
+            }
+          }
+          onChange(nx, ny);
+        };
+
+        el.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          unlockAudio();
+          if (!canDriveNow() || activePtr !== null) return;
+          activePtr = e.pointerId;
+          try { el.setPointerCapture(e.pointerId); } catch {}
+          haptic(10);
+          updateFromEvent(e);
+        });
+        el.addEventListener("pointermove", (e) => {
+          if (e.pointerId !== activePtr) return;
+          e.preventDefault();
+          if (!canDriveNow()) { activePtr = null; onChange(0, 0); return; }
+          updateFromEvent(e);
+        });
+        const release = (e) => {
+          if (e.pointerId !== activePtr) return;
+          activePtr = null;
+          onChange(0, 0);
+        };
+        el.addEventListener("pointerup", release);
+        el.addEventListener("pointercancel", release);
+        el.addEventListener("lostpointercapture", release);
+      }
+
+      function attachHoldSpin(btn, dir) {
+        let activePtr = null;
+        btn.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          unlockAudio();
+          if (!canDriveNow() || activePtr !== null) return;
+          activePtr = e.pointerId;
+          try { btn.setPointerCapture(e.pointerId); } catch {}
+          setSpinHold(dir);
+        });
+        const release = (e) => {
+          if (e.pointerId !== activePtr) return;
+          activePtr = null;
+          if (spinDir === dir) setSpinHold(0);
+        };
+        btn.addEventListener("pointerup", release);
+        btn.addEventListener("pointercancel", release);
+        btn.addEventListener("lostpointercapture", release);
+      }
+
+      function buildControls() {
+        const leftArea = $("leftJoyArea");
+        const rightArea = $("rightJoyArea");
+        leftArea.replaceChildren();
+        rightArea.replaceChildren();
+
+        const isTwin = controlLayout === "twin";
+        $("layoutToggleBtn").textContent = isTwin ? "🎮 双杆" : "🎮 全向";
+        $("leftTitle").textContent = isTwin ? "推进动力" : "全向操控";
+        $("leftSpinBtn").hidden = !isTwin;
+        $("omniHint").hidden = isTwin;
+        $("rightStickHeader").hidden = !isTwin;
+        rightArea.hidden = !isTwin;
+        $("rightSpinBtn").hidden = !isTwin;
+        $("omniRightPanel").hidden = isTwin;
+
+        if (isTwin) {
+          const trackV = document.createElement("div");
+          trackV.className = "joy-track-v";
+          trackV.innerHTML = `<div id="leftKnob" class="joy-knob"></div>`;
+          leftArea.appendChild(trackV);
+          attachJoystick(trackV, "v", (_, y) => {
+            joyY = y;
+            if (spinDir === 0) dispatchThrottled(joyX, joyY);
+            updateStickVisuals();
+          });
+
+          const trackH = document.createElement("div");
+          trackH.className = "joy-track-h";
+          trackH.innerHTML = `<div id="rightKnob" class="joy-knob"></div>`;
+          rightArea.appendChild(trackH);
+          attachJoystick(trackH, "h", (x, _) => {
+            joyX = x;
+            if (spinDir === 0) dispatchThrottled(joyX, joyY);
+            updateStickVisuals();
+          });
+        } else {
+          const pad2d = document.createElement("div");
+          pad2d.className = "joy-pad-2d";
+          pad2d.innerHTML = `<div class="joy-cross"></div><div id="leftKnob" class="joy-knob"></div>`;
+          leftArea.appendChild(pad2d);
+          attachJoystick(pad2d, "2d", (x, y) => {
+            joyX = x; joyY = y;
+            if (spinDir === 0) dispatchThrottled(joyX, joyY);
+            updateStickVisuals();
+          });
+        }
+        updateStickVisuals();
+      }
+
+      attachHoldSpin($("leftSpinBtn"), -1);
+      attachHoldSpin($("rightSpinBtn"), 1);
+      attachHoldSpin($("omniSpinL"), -1);
+      attachHoldSpin($("omniSpinR"), 1);
+
+      $("layoutToggleBtn").onclick = () => {
+        unlockAudio();
+        stopMotion();
+        controlLayout = controlLayout === "twin" ? "omni" : "twin";
+        localStorage.setItem("digua_layout", controlLayout);
+        buildControls();
+        playTone(540, 0.05);
+      };
+
+      // Keyboard fallback for desktop browser testing
+      const keysDown = new Set();
+      function syncKeys() {
+        if (!boundCarId || cockpitView.hidden || !canDriveNow()) return;
+        let kx = 0, ky = 0;
+        if (keysDown.has("KeyW") || keysDown.has("ArrowUp")) ky += 1;
+        if (keysDown.has("KeyS") || keysDown.has("ArrowDown")) ky -= 1;
+        if (keysDown.has("KeyD") || keysDown.has("ArrowRight") || keysDown.has("KeyE")) kx += 1;
+        if (keysDown.has("KeyA") || keysDown.has("ArrowLeft") || keysDown.has("KeyQ")) kx -= 1;
+        joyX = kx; joyY = ky;
+        dispatchThrottled(joyX, joyY);
+        updateStickVisuals();
+      }
+      window.addEventListener("keydown", (e) => {
+        if (cockpitView.hidden || document.activeElement?.tagName === "INPUT") return;
+        if (e.code === "Space") { e.preventDefault(); $("estopBtn").click(); return; }
+        if (["KeyW","KeyA","KeyS","KeyD","KeyQ","KeyE","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(e.code)) {
+          e.preventDefault();
+          if (!keysDown.has(e.code)) { keysDown.add(e.code); syncKeys(); }
+        }
+      });
+      window.addEventListener("keyup", (e) => {
+        if (keysDown.delete(e.code)) syncKeys();
+      });
+
+      // Dock Actions
+      document.querySelectorAll("[data-speed]").forEach((btn) => {
+        btn.onclick = () => {
+          unlockAudio();
+          const coeff = Number(btn.dataset.speed);
+          selectedSpeed = coeff;
+          document.querySelectorAll("[data-speed]").forEach((b) => b.classList.toggle("active", b === btn));
+          sendJson({ type: "speed", coeff });
+          playTone(coeff >= 1 ? 740 : coeff >= 0.7 ? 600 : 480, 0.06);
+          haptic(12);
+          updateStickVisuals();
+        };
+      });
+
+      const lightPop = $("lightPop");
+      for (let m = 2; m <= 8; m++) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `light-opt ${m === selectedLight ? "active" : ""}`;
+        b.textContent = `w${m}`;
+        b.onclick = () => {
+          unlockAudio();
+          selectedLight = m;
+          $("lightBtn").textContent = `💡 w${m}`;
+          lightPop.querySelectorAll(".light-opt").forEach((x) => x.classList.toggle("active", x === b));
+          lightPop.hidden = true;
+          sendJson({ type: "light", mode: m });
+          playTone(660, 0.05);
+        };
+        lightPop.appendChild(b);
+      }
+      $("lightBtn").onclick = (e) => {
+        e.stopPropagation();
+        lightPop.hidden = !lightPop.hidden;
+      };
+      document.addEventListener("click", (e) => {
+        if (!lightPop.hidden && !lightPop.contains(e.target) && e.target !== $("lightBtn")) {
+          lightPop.hidden = true;
+        }
+      });
+
+      $("shakeBtn").onclick = () => {
+        unlockAudio();
+        if (!canDriveNow()) return;
+        triggerFace("loving");
+        playTone(680, 0.08);
+        haptic(20);
+        sendJson({ type: "shake", emotion: "loving", status: `${boundCarId} · WAVE`, message: "Hello!" });
+      };
+      $("danceBtn").onclick = () => {
+        unlockAudio();
+        if (!canDriveNow()) return;
+        triggerFace("laughing");
+        playTone(760, 0.08);
+        haptic([15, 25, 15]);
+        sendJson({ type: "dance" });
+      };
+      $("cheerBtn").onclick = () => {
+        unlockAudio();
+        playTone(820, 0.09);
+        haptic(18);
+        sendJson({ type: "dog_react", event: "cheer" });
+        showToast("已请求机器狗加油喝彩！");
+      };
+      $("hudDogBtn").onclick = $("cheerBtn").onclick;
+
+      $("estopBtn").onclick = () => {
+        unlockAudio();
+        stopMotion();
+        triggerFace("shocked");
+        playTone(210, 0.14, "square");
+        haptic([50, 30, 50]);
+        sendJson({ type: "estop" });
+        showToast("已触发本船急停");
+      };
+
+      $("backBtn").onclick = () => {
+        unlockAudio();
+        stopMotion();
+        sendJson({ type: "unbind_car" });
+        boundCarId = null;
+        switchView("lobby");
+        renderLobby();
+      };
+
+      $("modePill").onclick = () => {
+        if (!wsConnected) {
+          if (ws) { try { ws.close(); } catch {} }
+          connectWs();
+        }
+      };
+
+      $("mapToggleBtn").onclick = () => {
+        mapCollapsed = !mapCollapsed;
+        $("mapCard").classList.toggle("collapsed", mapCollapsed);
+        $("mapToggleBtn").textContent = mapCollapsed ? "🗺️ 展开" : "🗺️ 收起";
+        if (!mapCollapsed) requestAnimationFrame(drawMiniArena);
+      };
+
+      if (document.fullscreenEnabled) {
+        $("fsBtn").hidden = false;
+        $("fsBtn").onclick = () => {
+          if (!document.fullscreenElement) {
+            document.documentElement.requestFullscreen?.().catch(() => {});
+          } else {
+            document.exitFullscreen?.().catch(() => {});
+          }
+        };
+      }
+
+      // ==================== MINI TACTICAL ARENA MAP ====================
+      const backdropImg = new Image();
+      backdropImg.src = "/static/maps/blue_cycle_preview.png";
+      backdropImg.onload = () => drawMiniArena();
+
+      function drawMiniArena() {
+        if (cockpitView.hidden || mapCollapsed) return;
+        const canvas = $("miniArena");
+        const ctx = canvas.getContext("2d");
+        const w = canvas.width, h = canvas.height;
+        const sx = w / MAP.width_m, sy = h / MAP.height_m;
+        const py = (y) => (MAP.height_m - y) * sy;
+
+        ctx.clearRect(0, 0, w, h);
+        if (backdropImg.complete && backdropImg.naturalWidth) {
+          ctx.drawImage(backdropImg, 0, 0, w, h);
+        } else {
+          ctx.fillStyle = "#16b2dc";
+          ctx.fillRect(0, 0, w, h);
+        }
+
+        const s = arenaState;
+        if (!s) return;
+
+        // Trash items
+        const trashPalette = { foam: "#ffffff", bottle_cap: "#ff705e", fishing_net: "#ad5acc" };
+        for (const t of s.trash_items || []) {
+          ctx.beginPath();
+          ctx.arc(t.x * sx, py(t.y), 6, 0, Math.PI * 2);
+          ctx.fillStyle = t.scored ? "#64748b" : (trashPalette[t.type] || "#fff");
+          ctx.fill();
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = "#0f2f44";
+          ctx.stroke();
+        }
+
+        // Cars
+        for (const [cid, c] of Object.entries(s.cars || {})) {
+          const [x, y] = c.pose?.visible ? [c.pose.x, c.pose.y] : (SPAWNS[cid] || [0.2, 0.45]);
+          const px = x * sx, ppy = py(y);
+          const isMine = cid === boundCarId;
+          const color = c.penalty_state === "PENALTY" ? "#ef4444" : (FLEET_META[cid]?.accent || "#00a8e8");
+
+          if (isMine) {
+            ctx.beginPath();
+            ctx.arc(px, ppy, CAR_SIZE * sx * 0.95, 0, Math.PI * 2);
+            ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
+            ctx.fill();
+            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = "#ffffff";
+            ctx.stroke();
+          }
+
+          ctx.save();
+          ctx.translate(px, ppy);
+          ctx.rotate((-(c.pose?.yaw_deg || 0) * Math.PI) / 180);
+          ctx.globalAlpha = c.pose?.visible ? 1 : 0.48;
+          ctx.fillStyle = color;
+          ctx.fillRect((-CAR_SIZE * sx) / 2, (-CAR_SIZE * sy) / 2, CAR_SIZE * sx, CAR_SIZE * sy);
+          ctx.strokeStyle = "#fff";
+          ctx.lineWidth = 2;
+          ctx.strokeRect((-CAR_SIZE * sx) / 2, (-CAR_SIZE * sy) / 2, CAR_SIZE * sx, CAR_SIZE * sy);
+          // Heading nose triangle
+          ctx.beginPath();
+          ctx.moveTo((CAR_SIZE * sx) / 2 + 5, 0);
+          ctx.lineTo((CAR_SIZE * sx) / 2 - 4, -5);
+          ctx.lineTo((CAR_SIZE * sx) / 2 - 4, 5);
+          ctx.closePath();
+          ctx.fillStyle = "#fff";
+          ctx.fill();
+          ctx.restore();
+
+          ctx.font = "bold 16px sans-serif";
+          ctx.fillStyle = "#0f2f44";
+          ctx.fillText(cid, px - 10, ppy + 5);
+        }
+      }
+
+      // Lifecycle Safety: never leave car driving on tab switch / lock / close
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) stopMotion();
+        else if (boundCarId) requestWakeLock();
+      });
+      window.addEventListener("blur", stopMotion);
+      window.addEventListener("pagehide", () => {
+        stopMotion();
+        if (boundCarId) sendJson({ type: "unbind_car" });
+      });
+
+      renderLobby();
+      connectWs();
+    })();
+  </script>
+</body>
+</html>

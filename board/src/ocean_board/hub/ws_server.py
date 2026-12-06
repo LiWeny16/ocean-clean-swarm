@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import hmac
+import socket
 import time
 import logging
 from dataclasses import dataclass
@@ -17,6 +18,7 @@ from ocean_board.config import AppConfig
 from ocean_board.hub.arm_bridge import ArmBridge
 from ocean_board.hub.dog_bridge import DogBridge
 from ocean_board.hub.fleet_manager import FleetManager
+from ocean_board.web.lan_guard import is_lan_client
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +47,8 @@ class AppClientSession:
     client_name: str = ""
     is_admin: bool = False
     auth_retry_after: float = 0.0
+    last_dog_react_at: float = 0.0
+    last_preview_at: float = 0.0
 
 
 class HubWsServer:
@@ -105,6 +109,21 @@ class HubWsServer:
             await self._ws_server.wait_closed()
             self._ws_server = None
 
+    def app_sessions_snapshot(self) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for session in list(self._app_sessions.values()):
+            remote = getattr(session.ws, "remote_address", None)
+            remote_ip = str(remote[0]) if isinstance(remote, (tuple, list)) and remote else ""
+            out.append(
+                {
+                    "client_name": session.client_name or "(anonymous)",
+                    "bound_car_id": self._active_binding(session),
+                    "is_admin": session.is_admin,
+                    "remote_ip": remote_ip,
+                }
+            )
+        return out
+
     async def broadcast_app_state(self) -> None:
         if not self._app_sessions or not self._state_provider:
             return
@@ -121,7 +140,41 @@ class HubWsServer:
                 await self._release_player_car(session)
 
     async def _handle_connection(self, ws: ServerConnection) -> None:
+        transport = getattr(ws, "transport", None)
+        sock = transport.get_extra_info("socket") if transport is not None else None
+        if sock is not None:
+            try:
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            except OSError:
+                pass
         path = ws.request.path if ws.request else "/ws"
+        if self._config.network.lan_only:
+            remote = getattr(ws, "remote_address", None)
+            peer_ip = str(remote[0]) if isinstance(remote, (tuple, list)) and remote else ""
+            req_headers = getattr(getattr(ws, "request", None), "headers", None)
+            forwarded: list[str] = []
+            if req_headers is not None:
+                for hdr_name in ("X-Forwarded-For", "X-Real-IP"):
+                    vals = req_headers.get_all(hdr_name) if hasattr(req_headers, "get_all") else []
+                    forwarded.extend(vals)
+            if not is_lan_client(peer_ip, forwarded):
+                logger.warning("Rejected non-LAN WebSocket connection from %s on %s", peer_ip, path)
+                if path == "/ws/app":
+                    try:
+                        await ws.send(
+                            json.dumps(
+                                {
+                                    "type": "error",
+                                    "code": "lan_required",
+                                    "message": "仅限连接场地内网 Wi-Fi 后访问",
+                                },
+                                ensure_ascii=False,
+                            )
+                        )
+                    except Exception:
+                        pass
+                await ws.close(code=1008, reason="LAN access only")
+                return
         if path in ("/", "/ws", "/ws/car"):
             await self._serve_car(ws)
         elif path == "/ws/app":
@@ -193,6 +246,11 @@ class HubWsServer:
             return None
         return session.bound_car_id
 
+    def _current_match_state(self) -> str:
+        if not self._state_provider:
+            return "idle"
+        return str(self._state_provider(None).get("match_state", "idle"))
+
     async def _release_player_car(self, session: AppClientSession) -> None:
         async with self._app_bind_lock:
             car_id = self._active_binding(session)
@@ -200,35 +258,48 @@ class HubWsServer:
             if car_id:
                 await self._fleet.send_stop(car_id)
                 self._fleet.set_claimed_by(car_id, "")
+                if self._current_match_state() == "idle":
+                    await self._fleet.set_locked(car_id, True)
 
     async def _claim_player_car(self, session: AppClientSession, car_id: str, client_name: str) -> bool:
         async with self._app_bind_lock:
             slot = self._fleet.get_slot(car_id)
             previous = self._active_binding(session)
-            if slot is None or not slot.allows_player or (slot.claimed_by and previous != car_id):
+            if (
+                slot is None
+                or not slot.online
+                or not slot.allows_player
+                or (slot.claimed_by and previous != car_id)
+            ):
                 return False
             if previous == car_id:
                 return True
+            state = self._current_match_state()
             if previous:
                 await self._fleet.send_stop(previous)
-                if not slot.allows_player:
+                if not slot.online or not slot.allows_player:
                     return False
                 self._fleet.set_claimed_by(previous, "")
+                if state == "idle":
+                    await self._fleet.set_locked(previous, True)
             session.bound_car_id = car_id
             session.client_name = client_name
             self._fleet.set_claimed_by(car_id, client_name)
             await self._fleet.send_stop(car_id)
+            if state in ("idle", "running"):
+                await self._fleet.set_locked(car_id, False)
             return self._active_binding(session) == car_id
 
-    def _welcome_player(self, client_name: str) -> None:
+    def _announce_car_selected(self, car_id: str, display_name: str, client_name: str) -> None:
         now = time.monotonic()
         self._recent_welcomes = {
-            name: at for name, at in self._recent_welcomes.items() if now - at < 10
+            key: at for key, at in self._recent_welcomes.items() if now - at < 3.0
         }
-        if client_name in self._recent_welcomes:
+        dedupe_key = f"{client_name}:{car_id}"
+        if dedupe_key in self._recent_welcomes:
             return
-        self._recent_welcomes[client_name] = now
-        task = asyncio.create_task(self._dog_bridge.react("cheer", text="有新的伙伴加入啦！"))
+        self._recent_welcomes[dedupe_key] = now
+        task = asyncio.create_task(self._dog_bridge.react_car_selected(car_id, display_name))
         self._command_tasks.add(task)
         task.add_done_callback(self._command_tasks.discard)
 
@@ -243,32 +314,66 @@ class HubWsServer:
                 session.auth_retry_after = time.monotonic() + 2
             await session.ws.send(json.dumps({"type": "admin_ack", "ok": session.is_admin}))
             return
-        privileged = {"match_start", "match_pause", "match_resume", "match_reset", "match_finish",
-                      "estop_all", "set_car_role", "set_game_params", "arm_spawn", "dog_react",
-                      "shake", "speed", "light", "dance", "motor_config", "emotion", "game_event"}
+        privileged = {
+            "match_start", "match_pause", "match_resume", "match_reset", "match_finish",
+            "estop_all", "set_car_role", "set_game_params", "arm_spawn", "motor_config",
+        }
         if msg_type in privileged and not session.is_admin:
             await session.ws.send(json.dumps({"type": "error", "code": "admin_required"}))
             return
+        if msg_type == "preview_car":
+            car_id = str(raw.get("car_id", "")).strip().upper()
+            now = time.monotonic()
+            if now - session.last_preview_at < 1.0:
+                return
+            if self._current_match_state() != "idle":
+                return
+            slot = self._fleet.get_slot(car_id)
+            if (
+                slot is not None
+                and slot.online
+                and slot.allows_player
+                and not slot.claimed_by
+                and slot.penalty_state == "NORMAL"
+            ):
+                session.last_preview_at = now
+                await self._fleet.send_shake(
+                    car_id,
+                    emotion="loving",
+                    status=f"{car_id} · PICK",
+                    message=f"Pick {slot.display_name}!",
+                    sound="popup",
+                )
+            return
+
         if msg_type == "bind_car":
             car_id = str(raw.get("car_id", "")).strip().upper()
             client_name = str(raw.get("client_name", "")) or f"app-{id(session.ws)}"
-            joining = self._active_binding(session) is None
+            previous = self._active_binding(session)
+            slot = self._fleet.get_slot(car_id)
             if not await self._claim_player_car(session, car_id, client_name):
+                if slot is not None and not slot.online:
+                    reason = f"{slot.display_name} 当前离线，只能选择在线小车"
+                else:
+                    reason = f"{car_id} is unavailable"
                 await session.ws.send(
                     json.dumps(
                         {
                             "type": "bind_ack",
                             "ok": False,
                             "car_id": car_id,
-                            "message": f"{car_id} is unavailable",
-                        }
+                            "message": reason,
+                        },
+                        ensure_ascii=False,
                     )
                 )
                 return
-            feedback_sent = await self._fleet.send_game_event(
+            feedback_sent = await self._fleet.send_shake(
                 car_id,
-                "selected",
-                message=f"Player bound {car_id}",
+                emotion="laughing",
+                status=f"{car_id} · SELECTED",
+                message=f"Go {slot.display_name if slot else car_id}!",
+                sound="success",
             )
             await session.ws.send(
                 json.dumps(
@@ -276,12 +381,14 @@ class HubWsServer:
                         "type": "bind_ack",
                         "ok": True,
                         "car_id": car_id,
+                        "dog_online": self._dog_bridge.online,
+                        "locked": bool(slot.locked if slot else False),
                         "message": f"bound to {car_id}" + (" (display ack)" if feedback_sent else " (offline)"),
                     }
                 )
             )
-            if joining:
-                self._welcome_player(session.client_name)
+            if previous != car_id and slot is not None:
+                self._announce_car_selected(car_id, slot.display_name, session.client_name)
             return
 
         if msg_type == "unbind_car":
@@ -293,6 +400,13 @@ class HubWsServer:
             return
 
         if msg_type == "dog_react":
+            if not session.is_admin and self._active_binding(session) is None:
+                await session.ws.send(json.dumps({"type": "error", "code": "car_not_bound"}))
+                return
+            now = time.monotonic()
+            if not session.is_admin and now - session.last_dog_react_at < 1.0:
+                return
+            session.last_dog_react_at = now
             await self._dog_bridge.react(
                 event=str(raw.get("event", "cheer")),
                 text=str(raw.get("text", "")),
@@ -317,7 +431,7 @@ class HubWsServer:
             return
 
         if msg_type == "move":
-            if self._state_provider and self._state_provider(None).get("match_state") != "running":
+            if self._current_match_state() not in ("idle", "running"):
                 await self._fleet.send_stop(target_car)
                 return
             await self._fleet.send_move(

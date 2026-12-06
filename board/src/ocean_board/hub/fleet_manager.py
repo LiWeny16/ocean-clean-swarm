@@ -7,7 +7,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from ocean_board.config import AppConfig, CarRole
+from ocean_board.config import AppConfig, CarRole, default_car_display_name
 from ocean_board.protocol import CarPoseSnapshot, CarTelemetry, clamp_axis
 
 logger = logging.getLogger(__name__)
@@ -36,6 +36,7 @@ class CarSlot:
     role: CarRole
     marker_id: int
     configured_mac: str = ""
+    display_name: str = ""
     telemetry_timeout_s: float = 5.0
     ws: Any = None
     mac: str = ""
@@ -91,6 +92,7 @@ class FleetManager:
                 role=defn.role,
                 marker_id=defn.marker_id,
                 configured_mac=defn.mac.strip().lower(),
+                display_name=defn.display_name.strip() or default_car_display_name(car_id),
                 telemetry_timeout_s=config.network.car_telemetry_timeout_s,
                 open_play=config.game.default_mode == "open",
                 pose=CarPoseSnapshot(x=defn.spawn[0], y=defn.spawn[1], visible=False),
@@ -270,7 +272,15 @@ class FleetManager:
                 return False
 
             scale = slot.speed_cap if slot.penalty_state == "RECOVERY" else 1.0
-            return await self._send_motion(slot, clamp_axis(x * scale), clamp_axis(y * scale))
+            out_x = clamp_axis(x * scale)
+            out_y = clamp_axis(y * scale)
+            if (
+                (out_x != 0.0 or out_y != 0.0)
+                and slot.last_motion == (out_x, out_y)
+                and (time.monotonic() - slot.last_cmd_ts) < 0.040
+            ):
+                return True
+            return await self._send_motion(slot, out_x, out_y)
 
     async def _send_motion(self, slot: CarSlot, x: float, y: float) -> bool:
         ws = slot.ws
@@ -381,8 +391,9 @@ class FleetManager:
             if slot.control_role != "player":
                 control_mode = "ai"
             result[cid] = {
+                "display_name": slot.display_name or default_car_display_name(cid),
                 "control_mode": control_mode,
-                "joinable": slot.allows_player and not slot.claimed_by,
+                "joinable": slot.online and slot.allows_player and not slot.claimed_by,
                 "role": slot.role,
                 "marker_id": slot.marker_id,
                 "online": slot.online,

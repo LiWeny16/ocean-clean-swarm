@@ -77,6 +77,61 @@ class GameEngine:
         self.last_error = ""
         self._ai_pending: dict[str, tuple] = {}
         self._ai_requested: dict[str, float] = {}
+        self._latest_frame_bgr: Any = None
+        self._latest_frame_ts: float = 0.0
+        self._latest_backend: str = config.camera.backend
+        self._frame_fps: float = 0.0
+
+    def vision_snapshot(self) -> dict[str, Any]:
+        now = time.monotonic()
+        has_frame = self._latest_frame_bgr is not None
+        res = (
+            [int(self._latest_frame_bgr.shape[1]), int(self._latest_frame_bgr.shape[0])]
+            if has_frame
+            else None
+        )
+        visible_cars = [
+            cid for cid, slot in self._fleet.all_slots().items() if slot.pose.visible
+        ]
+        return {
+            "backend": self._latest_backend,
+            "calibrated": self._tracker.calibrated,
+            "has_frame": has_frame,
+            "frame_age_s": round(now - self._latest_frame_ts, 2) if self._latest_frame_ts > 0 else None,
+            "fps": round(self._frame_fps, 1),
+            "res": res,
+            "trash_count": len(self._latest_trash),
+            "visible_cars": visible_cars,
+        }
+
+    def latest_frame_jpeg(self, overlay: bool = False) -> tuple[bytes | None, dict[str, Any]]:
+        import cv2
+
+        meta = self.vision_snapshot()
+        frame = self._latest_frame_bgr
+        if frame is None:
+            return None, meta
+        img = frame.copy() if overlay else frame
+        if overlay:
+            gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+            corners, ids = self._tracker._detect(gray)
+            if ids is not None and len(corners) > 0:
+                cv2.aruco.drawDetectedMarkers(img, corners, ids)
+            cal_txt = "CAL: OK" if self._tracker.calibrated else "CAL: WAIT"
+            cal_col = (60, 230, 120) if self._tracker.calibrated else (40, 180, 255)
+            cv2.putText(
+                img,
+                f"{cal_txt} | Trash:{len(self._latest_trash)} | FPS:{self._frame_fps:.1f}",
+                (14, 30),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.7,
+                cal_col,
+                2,
+            )
+        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 82])
+        if not ok:
+            return None, meta
+        return buf.tobytes(), meta
 
     def _spawn_bg(self, coro: Any) -> None:
         task = asyncio.create_task(coro)
@@ -621,6 +676,13 @@ class GameEngine:
             now = time.monotonic()
             pkt = await asyncio.to_thread(self._camera.read)
             if pkt is not None:
+                prev_ts = self._latest_frame_ts
+                self._latest_frame_bgr = pkt.color_bgr
+                self._latest_frame_ts = pkt.timestamp
+                self._latest_backend = pkt.backend
+                if prev_ts > 0 and pkt.timestamp > prev_ts:
+                    inst_fps = 1.0 / max(1e-3, pkt.timestamp - prev_ts)
+                    self._frame_fps = inst_fps if self._frame_fps <= 0 else (0.8 * self._frame_fps + 0.2 * inst_fps)
                 for cid, pose in self._tracker.track(pkt.color_bgr).items():
                     self._fleet.update_pose(cid, pose)
                 self._latest_trash = (

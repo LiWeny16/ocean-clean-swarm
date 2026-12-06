@@ -12,12 +12,15 @@ from ocean_board.hub.arm_bridge import ArmBridge
 from ocean_board.hub.dog_bridge import DogBridge
 from ocean_board.hub.fleet_manager import FleetManager
 from ocean_board.hub.ws_server import HubWsServer
+from ocean_board.openwrt_config import sync_config_from_openwrt
 from ocean_board.vision.camera import create_camera
 from ocean_board.web.dashboard import DashboardServer
+from ocean_board.web.monitor import MonitorService
 
 
 async def run_controller(config_path: str | None, camera_override: str | None) -> None:
     cfg = load_config(config_path)
+    sync_config_from_openwrt(cfg)
     if camera_override:
         cfg.camera.backend = camera_override  # type: ignore[assignment]
 
@@ -34,7 +37,14 @@ async def run_controller(config_path: str | None, camera_override: str | None) -
         state_provider=engine.build_arena_state,
         match_command_handler=engine.handle_match_command,
     )
-    dashboard = DashboardServer(cfg, engine.build_arena_state)
+    monitor_service = MonitorService(
+        cfg,
+        engine.build_arena_state,
+        apps_provider=hub.app_sessions_snapshot,
+        vision_provider=engine.vision_snapshot,
+        frame_provider=engine.latest_frame_jpeg,
+    )
+    dashboard = DashboardServer(cfg, engine.build_arena_state, monitor_service=monitor_service)
 
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()

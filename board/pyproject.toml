@@ -26,6 +26,8 @@ dev = [
 
 [project.scripts]
 ocean-board = "ocean_board.main:cli"
+ocean-monitor = "ocean_board.web.monitor_app:cli"
+ocean-edge-agent = "ocean_board.edge_agent:cli"
 
 [build-system]
 requires = ["hatchling"]

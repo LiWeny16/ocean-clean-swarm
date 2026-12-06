@@ -321,21 +321,35 @@ async def test_admin_binding_isolation_and_fifth_car(engine, monkeypatch):
         engine._config,
         engine._fleet,
         engine._arm_bridge,
+        state_provider=engine.build_arena_state,
         match_command_handler=engine.handle_match_command,
     )
     a, b = AppClientSession(RecordingWs()), AppClientSession(RecordingWs())
     h._app_sessions = {1: a, 2: b}
     await h._handle_app_message(a, {"type": "match_start"})
     assert a.ws.msgs[-1]["code"] == "admin_required" and engine.match_state == "idle"
+    car_ws = RecordingWs()
+    await engine._fleet.on_car_telemetry(car_ws, {"type": "telemetry", "car_id": "A1"})
     await h._handle_app_message(
         a, {"type": "bind_car", "car_id": "A1", "client_name": "same"}
     )
+    assert a.ws.msgs[-1]["ok"]
     await h._handle_app_message(
         b, {"type": "bind_car", "car_id": "A1", "client_name": "same"}
     )
     assert not b.ws.msgs[-1]["ok"]
+    await h._handle_app_message(
+        b, {"type": "bind_car", "car_id": "A2", "client_name": "other"}
+    )
+    assert not b.ws.msgs[-1]["ok"]
     await h._handle_app_message(b, {"type": "move", "car_id": "A1", "y": 1})
     assert b.ws.msgs[-1]["code"] == "car_not_bound"
+    engine.match_state = "paused"
+    await h._handle_app_message(a, {"type": "move", "car_id": "A1", "y": 1})
+    assert car_ws.msgs[-1] == {"type": "move", "x": 0.0, "y": 0.0}
+    engine.match_state = "idle"
+    await h._handle_app_message(a, {"type": "move", "car_id": "A1", "y": 0.5})
+    assert car_ws.msgs[-1] == {"type": "move", "x": 0.0, "y": 0.5}
     await h._handle_app_message(a, {"type": "admin_login", "pin": "test-only-pin"})
     assert a.is_admin
     await h._handle_app_message(a, {"type": "set_game_params", "duration_s": 120})

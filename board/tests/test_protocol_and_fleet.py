@@ -128,6 +128,9 @@ async def test_concurrent_app_switches_cannot_claim_the_same_car(monkeypatch) ->
     cfg = load_config()
     fleet = FleetManager(cfg)
     fleet.set_role("A3", "player")
+    await fleet.on_car_telemetry(DummyWs(), {"type": "telemetry", "car_id": "A1"})
+    await fleet.on_car_telemetry(DummyWs(), {"type": "telemetry", "car_id": "A2"})
+    await fleet.on_car_telemetry(DummyWs(), {"type": "telemetry", "car_id": "A3"})
     hub = HubWsServer(cfg, fleet, ArmBridge(cfg))
     first = AppClientSession(ws=DummyWs(), bound_car_id="A1", client_name="first")
     second = AppClientSession(ws=DummyWs(), bound_car_id="A2", client_name="second")
@@ -202,6 +205,8 @@ async def test_open_play_feeds_all_phones_and_welcomes_each_new_captain() -> Non
     await hub._dog_bridge.handle_message(dog, {"type": "dog_register", "dog_id": "vbot"})
     await fleet.on_car_telemetry(car, {"type": "telemetry", "car_id": "A3"})
     await fleet.set_locked("A3", False)
+    assert fleet.snapshot()["A3"]["display_name"] == "地瓜3号"
+    assert not fleet.snapshot()["A1"]["joinable"]  # offline car cannot be joined
     assert fleet.snapshot()["A3"]["control_mode"] == "ai"
     assert fleet.snapshot()["A3"]["joinable"]
     assert await fleet.send_move("A3", 0.0, 0.4, source="ai_bot")
@@ -209,6 +214,10 @@ async def test_open_play_feeds_all_phones_and_welcomes_each_new_captain() -> Non
     first = AppClientSession(ws=DummyWs())
     second = AppClientSession(ws=DummyWs())
     hub._app_sessions = {id(session.ws): session for session in (first, second)}
+    await hub._handle_app_message(first, {"type": "bind_car", "car_id": "A1", "client_name": "phone-1"})
+    assert not json.loads(first.ws.sent[-1])["ok"]
+    assert "离线" in json.loads(first.ws.sent[-1])["message"]
+
     bind = {"type": "bind_car", "car_id": "A3", "client_name": "phone-1"}
     await hub._handle_app_message(first, bind)
     await hub._handle_app_message(first, bind)
@@ -220,7 +229,7 @@ async def test_open_play_feeds_all_phones_and_welcomes_each_new_captain() -> Non
     welcomes = [p for p in map(json.loads, dog.sent) if p["type"] == "dog_react"]
     assert len(welcomes) == 1
     assert welcomes[0]["motion"] == "cheer_wiggle"
-    assert welcomes[0]["text"] == "有新的伙伴加入啦！"
+    assert "地瓜3号" in welcomes[0]["text"] or "3号" in welcomes[0]["text"]
 
     await hub._handle_app_message(second, {**bind, "client_name": "phone-2"})
     assert not json.loads(second.ws.sent[-1])["ok"]
@@ -231,6 +240,9 @@ async def test_open_play_feeds_all_phones_and_welcomes_each_new_captain() -> Non
     await asyncio.gather(*hub._command_tasks)
     assert json.loads(second.ws.sent[-1])["ok"]
     assert fleet.snapshot()["A3"]["claimed_by"] == "phone-2"
+    welcomes = [p for p in map(json.loads, dog.sent) if p["type"] == "dog_react"]
+    assert len(welcomes) == 2
+    assert welcomes[1]["text"] != welcomes[0]["text"]
 
 
 def test_uvc_uses_device_path_and_filters_depth_frames(monkeypatch) -> None:

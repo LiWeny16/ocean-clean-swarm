@@ -14,11 +14,15 @@ TrashType = Literal["foam", "bottle_cap", "fishing_net"]
 class NetworkConfig(BaseModel):
     rdk_ip: str = "192.168.1.117"
     gateway_ip: str = "192.168.1.1"
+    gateway_config_enabled: bool = True
+    gateway_config_url: str = ""
+    gateway_config_timeout_s: float = Field(default=1.5, gt=0)
     wifi_ssid: str = "OpenNet-2.4G"
     ws_host: str = "0.0.0.0"
     ws_port: int = 8765
     udp_discover_port: int = 8766
     web_port: int = 8080
+    lan_only: bool = True
     admin_pin_env: str = "OCEAN_ADMIN_PIN"
     car_telemetry_timeout_s: float = Field(default=5.0, gt=0)
     car_send_timeout_s: float = Field(default=0.35, gt=0)
@@ -82,7 +86,15 @@ class CarDefinition(BaseModel):
     role: CarRole = "player"
     marker_id: int
     mac: str = ""
+    display_name: str = ""
     spawn: tuple[float, float] = (0.1, 0.69)
+
+
+def default_car_display_name(car_id: str) -> str:
+    clean = car_id.strip().upper()
+    if clean.startswith("A") and clean[1:].isdigit():
+        return f"地瓜{clean[1:]}号"
+    return clean or "地瓜号"
 
 
 class ArmConfig(BaseModel):

@@ -84,7 +84,8 @@ async def test_full_hub_ws_roundtrip(monkeypatch) -> None:
             car_msg = json.loads(await asyncio.wait_for(car_ws.recv(), timeout=2.0))
             assert car_msg == {"type": "set_car_id", "car_id": "A1"}
 
-            # 2. App binds A1 -> car receives display feedback; idle motion is blocked
+            # 2. App binds A1 -> car unlocks for free drive in idle & receives display feedback;
+            # locked or paused cars remain stopped.
             await app_ws.send(json.dumps({"type": "bind_car", "car_id": "A1"}))
             bind_ack = json.loads(await asyncio.wait_for(app_ws.recv(), timeout=2.0))
             assert bind_ack["ok"] is True
@@ -92,21 +93,34 @@ async def test_full_hub_ws_roundtrip(monkeypatch) -> None:
             assert neutral == {"type": "move", "x": 0.0, "y": 0.0}
             joined = json.loads(await asyncio.wait_for(dog_ws.recv(), timeout=2.0))
             assert joined["event"] == "cheer"
-            assert joined["text"] == "有新的伙伴加入啦！"
+            assert joined["motion"] == "cheer_wiggle"
+            assert "地瓜1号" in joined["text"] or "1号" in joined["text"]
             select_fb = json.loads(await asyncio.wait_for(car_ws.recv(), timeout=2.0))
-            assert select_fb["type"] == "emotion"
-            assert select_fb["emotion"] == "loving"
+            assert select_fb["type"] == "shake"
+            assert select_fb["emotion"] == "laughing"
 
-            await fleet.set_locked("A1", False)
             await app_ws.send(
                 json.dumps({"type": "move", "car_id": "A1", "x": 0.25, "y": 0.6})
             )
             forwarded = json.loads(await asyncio.wait_for(car_ws.recv(), timeout=2.0))
             assert forwarded == {
                 "type": "move",
-                "x": 0.0,
-                "y": 0.0,
-            }  # idle match cannot drive
+                "x": 0.25,
+                "y": 0.6,
+            }  # free drive active after boarding in idle
+
+            await app_ws.send(json.dumps({"type": "speed", "car_id": "A1", "coeff": 0.8}))
+            speed_cmd = json.loads(await asyncio.wait_for(car_ws.recv(), timeout=2.0))
+            assert speed_cmd == {"type": "speed", "coeff": 0.8}
+
+            await fleet.set_locked("A1", True)
+            stop_cmd = json.loads(await asyncio.wait_for(car_ws.recv(), timeout=2.0))
+            assert stop_cmd == {"type": "move", "x": 0.0, "y": 0.0}
+            await app_ws.send(
+                json.dumps({"type": "move", "car_id": "A1", "x": 0.25, "y": 0.6})
+            )
+            blocked = json.loads(await asyncio.wait_for(car_ws.recv(), timeout=2.0))
+            assert blocked == {"type": "move", "x": 0.0, "y": 0.0}  # locked car cannot drive
 
             # 3. Arm registers and handles match_start spawn_trash commands
             await arm_ws.send(
