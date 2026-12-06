@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import itertools
 import json
 import queue
@@ -31,6 +32,8 @@ class DialogueTests(unittest.TestCase):
         self.assertEqual(voice.accept("hei siri, what can you see", 52), "what can you see")
         self.assertIs(voice.accept("HEY SIRIE", 55), AWAKE_EN)
         self.assertEqual(voice.accept("大头，大头！现在比分多少", 90), "现在比分多少")
+        self.assertIs(voice.accept("打头大头", 95), AWAKE)
+        self.assertIsNone(voice.accept("打头阵", 150))
 
     def test_stream_flushes_a_clause_without_waiting_for_next(self):
         finished = threading.Event()
@@ -136,6 +139,7 @@ def test_host():
     host._stopped = False
     host._snapshot = None
     host._stop_generation = 0
+    host._restore_request = None
     host._latched = False
     host._inhibited = False
     host._clock = None
@@ -164,6 +168,24 @@ def test_host():
 
 
 class HostControlTests(unittest.TestCase):
+    def test_reconnect_confirms_delayed_restore_without_latching_or_reissuing_it(self):
+        host = test_host()
+        host._stopped = host._inhibited = True
+        host._control = Mock()
+        host._control_msg = SimpleNamespace(Request=lambda data: data)
+        slow = Future()
+        host._control.call_async.return_value = slow
+        def late_reply(future, timeout, cancel):
+            future.set_result(SimpleNamespace(success=True))
+            return None
+        with patch("arena_host._result", side_effect=late_reply):
+            self.assertTrue(asyncio.run(host.confirm_control("sync")))
+        host._control.call_async.assert_called_once_with(True)
+        self.assertFalse(host._stopped)
+        host._latched = host._stopped = True
+        self.assertFalse(asyncio.run(host.confirm_control("sync")))
+        self.assertFalse(host.control("resume", expected_epoch=host._stop_generation - 1))
+
     def test_direct_rules_question_uses_official_sorting_rules(self):
         host = test_host()
         host._hear("这个游戏怎么玩")

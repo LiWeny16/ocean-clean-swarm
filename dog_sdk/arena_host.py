@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import itertools
 import json
@@ -174,6 +175,8 @@ class ArenaHost:
         self._closed = threading.Event()
         self._stopped = True
         self._stop_generation = 0
+        self._restore_request = None
+        self._restore_started = 0.0
         self._voice_ready = False
         self._latched = LATCH.is_file()
         self._inhibited = self._latched
@@ -273,13 +276,32 @@ class ArenaHost:
             self._follow.stop()
         self.bridge.stop_host_outputs()
 
-    def control(self, action: str) -> bool:
+    async def confirm_control(self, action: str) -> bool:
         with self._guard:
+            epoch = self._stop_generation
+        while True:
+            enabled = await asyncio.to_thread(self.control, action, expected_epoch=epoch)
+            with self._guard:
+                if enabled or self._latched or epoch != self._stop_generation or self._closed.is_set():
+                    return enabled
+            if action != "sync":
+                return False
+            # A temporary link hold isn't a field emergency stop. Wait for the
+            # native service before acknowledging an ordinary reconnect.
+            await asyncio.sleep(.25)
+
+    def control(self, action: str, *, expected_epoch: int | None = None) -> bool:
+        with self._guard:
+            if expected_epoch is not None and expected_epoch != self._stop_generation:
+                return False
             if action == "sync" and self._latched:
                 return False
             if action in ("stop", "hold"):
+                if action == "hold" and self._stopped:
+                    return False
                 self._stopped = True
                 self._stop_generation += 1
+                self._restore_request = None
                 if action == "stop":
                     self._latched = True
                     try:
@@ -294,25 +316,44 @@ class ArenaHost:
                 return False
             if not self._stopped:
                 return True
-            generation, inhibited = self._stop_generation, self._inhibited
-        if inhibited:
-            if not self._control.service_is_ready():
+            generation = self._stop_generation
+            request = None
+            if self._inhibited:
+                if not self._control.service_is_ready():
+                    logger.warning("Cannot resume Vbot: locomotion control service unavailable")
+                    return False
+                if self._restore_request is None or (not self._restore_request.done()
+                        and time.monotonic() - self._restore_started > 5):
+                    self._restore_started = time.monotonic()
+                    self._restore_request = self._control.call_async(self._control_msg.Request(data=True))
+                request = self._restore_request
+        if request is not None:
+            restored = request.result() if request.done() else _result(request, 1.0, self._closed)
+            if restored is None:
+                logger.warning("Vbot locomotion resume pending; retaining request for confirmation")
                 return False
-            restored = _result(self._control.call_async(self._control_msg.Request(data=True)), .45, self._closed)
-            if restored is None or not restored.success:
+            if not restored.success:
+                logger.warning("Cannot resume Vbot: locomotion control declined (%s)", restored.message)
+                with self._guard:
+                    if self._restore_request is request:
+                        self._restore_request = None
                 return False
         with self._guard:
             if generation != self._stop_generation or self._closed.is_set():
                 return False
+            if not self._stopped:
+                return True
             if action == "resume" and self._latched:
                 try:
                     LATCH.unlink(missing_ok=True)
                 except OSError:
+                    logger.exception("Cannot clear Vbot emergency-stop latch")
                     if self._control.service_is_ready():
                         self._control.call_async(self._control_msg.Request(data=False))
                     return False
                 self._latched = False
             self._inhibited = False
+            self._restore_request = None
             self._cancel = threading.Event()
             self._stopped = False
             logger.info("Arena host control %s; stopped=false", action)
@@ -926,7 +967,12 @@ class ArenaHost:
             future = self.bridge.speak(cue.text, req_id)
         try:
             replied = _result(future, .65, cancel) if future else None
-            if replied is None or not replied.success:
+            if replied is None:
+                if not cancel.is_set():
+                    logger.warning("Vbot speech service did not acknowledge %s", req_id)
+                return False
+            if not replied.success:
+                logger.warning("Vbot speech service declined %s (%s: %s)", req_id, replied.error_code, replied.message)
                 return False
             # The native playback emits a start and completion notification.
             # The timeout also covers firmware revisions without those events.

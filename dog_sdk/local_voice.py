@@ -198,7 +198,7 @@ class LocalVoice:
         self._generation = 0
         self._closed = False
         self._last_audio_end_ns: int | None = None
-        qos = QoSProfile(depth=4, reliability=ReliabilityPolicy.BEST_EFFORT)
+        qos = QoSProfile(depth=QUEUE_LIMIT, reliability=ReliabilityPolicy.BEST_EFFORT)
         self._subscription = node.create_subscription(RawAudio, "/raw_audio_dump", self._capture, qos)
         self._thread = threading.Thread(target=self._run, name="vbot-local-asr", daemon=True)
         self._thread.start()
@@ -235,9 +235,9 @@ class LocalVoice:
         with self._condition:
             if self._closed:
                 return
-            if (len(self._pending) >= QUEUE_LIMIT
-                    or self._last_audio_end_ns is not None
-                    and abs(start_ns - self._last_audio_end_ns) > 20_000_000):
+            gap = start_ns - self._last_audio_end_ns if start_ns and self._last_audio_end_ns else 0
+            # A missing 32 ms microphone packet must not erase a wake word.
+            if len(self._pending) >= QUEUE_LIMIT or gap < -20_000_000 or gap > 160_000_000:
                 self._discard_locked()
             self._last_audio_end_ns = end_ns if start_ns else None
             self._pending.append((self._generation, time.monotonic(), channels, bytes(message.data)))

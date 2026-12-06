@@ -199,6 +199,11 @@ class VbotRosBridge(Node):
         self.head_cli.call_async(req)
 
 
+async def acknowledge_control(ws, host: ArenaHost, action: str) -> None:
+    enabled = host.control("stop") if action == "stop" else await host.confirm_control(action)
+    await ws.send(json.dumps({"type": "dog_control_ack", "action": action, "stopped": not enabled}))
+
+
 async def ws_loop(hub_url: str, node: VbotRosBridge) -> None:
     while True:
         try:
@@ -214,33 +219,45 @@ async def ws_loop(hub_url: str, node: VbotRosBridge) -> None:
                         }
                     )
                 )
-                async for raw in ws:
-                    if not isinstance(raw, str):
-                        continue
-                    data = json.loads(raw)
-                    if data.get("type") == "dog_control":
-                        action = data.get("action")
-                        if action in ("stop", "resume", "sync"):
-                            enabled = node.arena_host.control(action)
-                            await ws.send(json.dumps({"type": "dog_control_ack", "action": action, "stopped": not enabled}))
-                    elif data.get("type") == "dog_react":
-                        logger.info(
-                            "React event=%s motion=%s vol=%s text=%s",
-                            data.get("event"),
-                            data.get("motion"),
-                            data.get("volume"),
-                            data.get("text"),
-                        )
-                        threading.Thread(target=node.arena_host.react, args=(data,), daemon=True).start()
-                        await ws.send(
-                            json.dumps(
-                                {
-                                    "type": "dog_ack",
-                                    "req_id": data.get("req_id", ""),
-                                    "ok": True,
-                                }
+                pending = None
+                try:
+                    async for raw in ws:
+                        if not isinstance(raw, str):
+                            continue
+                        data = json.loads(raw)
+                        if data.get("type") == "dog_control":
+                            action = data.get("action")
+                            if action in ("stop", "resume", "sync"):
+                                if pending is not None:
+                                    pending.cancel()
+                                    await asyncio.gather(pending, return_exceptions=True)
+                                if action == "stop":
+                                    await acknowledge_control(ws, node.arena_host, action)
+                                else:
+                                    pending = asyncio.create_task(acknowledge_control(ws, node.arena_host, action))
+                        elif data.get("type") == "dog_react":
+                            logger.info(
+                                "React event=%s motion=%s vol=%s text=%s",
+                                data.get("event"),
+                                data.get("motion"),
+                                data.get("volume"),
+                                data.get("text"),
                             )
-                        )
+                            threading.Thread(target=node.arena_host.react, args=(data,), daemon=True).start()
+                            await ws.send(
+                                json.dumps(
+                                    {
+                                        "type": "dog_ack",
+                                        "req_id": data.get("req_id", ""),
+                                        "ok": True,
+                                    }
+                                )
+                            )
+                finally:
+                    node.arena_host.control("hold")
+                    if pending is not None:
+                        pending.cancel()
+                        await asyncio.gather(pending, return_exceptions=True)
         except Exception as exc:
             node.arena_host.control("hold")
             logger.warning("Hub connection lost (%s); reconnecting in 2s...", exc)

@@ -263,12 +263,20 @@ class LocalVoiceTests(unittest.TestCase):
         self.assertTrue(self.recognizer.blocked.wait(1))
         self.node.receive(frame(1, 16384, audio_format="opus"))
         self.node.receive(frame(2, 16384))
-        self.node.receive(frame(900, -16384))
-        self.node.receive(frame(901, -16384))
+        self.node.receive(frame(4000, -16384))
+        self.node.receive(frame(4001, -16384))
         self.recognizer.release.set()
         self.assertTrue(self.emitted.wait(1))
         self.assertEqual(self.recognizer.streams[0].samples, [0.5])
         self.assertEqual(self.recognizer.streams[1].samples, [-0.5, -0.5])
+
+    def test_a_missing_microphone_packet_preserves_the_wake_prefix(self):
+        self.start()
+        self.node.receive(frame(0, 16384))
+        self.assertTrue(self.recognizer.blocked.wait(1))
+        self.node.receive(frame(513, 16384))
+        self.assertTrue(self.emitted.wait(1))
+        self.assertEqual(self.recognizer.streams[0].samples, [0.5, 0.5])
 
 
     def test_multilingual_followup_uses_completed_vad_segment(self):

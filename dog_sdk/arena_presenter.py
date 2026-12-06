@@ -43,7 +43,10 @@ INTRO = Cue("我是大瓜，蓝色循环的海港解说。我会报比分，也�
 INTRO_EN = Cue("I'm Dagua, the Blue Cycle host. I can explain the rules, call the score, or look around the arena with you.")
 AWAKE = Cue("大瓜在。说吧，船长！")
 AWAKE_EN = Cue("I'm here, captain. Go ahead!")
-_WAKE = re.compile(r"^[\W_]*(?:(?P<zh>大[\W_]*(?P<name>[瓜头])[\W_]*大[\W_]*(?P=name))|he[iy][\W_]*sirie?(?![a-z])|헤이\s*시리)[\W_]*", re.IGNORECASE)
+_WAKE = re.compile(
+    r"^[\W_]*(?:(?P<zh>大[\W_]*瓜[\W_]*大[\W_]*瓜|[大打][\W_]*头[\W_]*大[\W_]*头)"
+    r"|he[iy][\W_]*sirie?(?![a-z])|헤이\s*시리)[\W_]*", re.IGNORECASE,
+)
 DIALOGUE_IDLE_S = 18.0
 
 HOST_SYSTEM = (
