@@ -147,6 +147,7 @@ class MainActivity : ComponentActivity() {
                             leaderboard = leaderboard,
                             arenaScores = arenaScores,
                             arenaCars = arenaCars,
+                            arenaMapFrame = vm.arenaMapFrame,
                             serverStatus = serverStatus,
                             clientConnected = clientConnected,
                             clientAddress = if (settings.hubMode) telemetry?.ip else clientAddress,

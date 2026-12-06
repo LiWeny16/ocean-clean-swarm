@@ -29,16 +29,19 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.digua.sparkbotrc.server.ArenaMapFrame
 import com.digua.sparkbotrc.server.TankProtocol
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.ceil
 
-/** Landscape, two-thumb controls. Only the bound player's information belongs on this surface. */
+/** Landscape cockpit with two-thumb controls and the live arena map between them. */
 @Composable
 fun PlayerControlScreen(
     carId: String, matchState: String, remainingS: Float,
     car: TankProtocol.ArenaCarSnapshot?, connected: Boolean, joystick: Pair<Float, Float>,
     onThrottle: (Float) -> Unit, onSteer: (Float) -> Unit, onStop: () -> Unit,
-    onBack: () -> Unit, onSettings: () -> Unit, onAdmin: () -> Unit
+    onBack: () -> Unit, onSettings: () -> Unit, onAdmin: () -> Unit,
+    arenaMapFrame: StateFlow<ArenaMapFrame?>? = null
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     // Cancels both held pointers after a full stop; a fresh touch is required to move again.
@@ -112,6 +115,9 @@ fun PlayerControlScreen(
                     horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     ThrottleControlCard(Modifier.weight(1f).fillMaxHeight(), joystick.second,
                         enabled, compact, resetToken, onThrottle, stopControls)
+                    if (arenaMapFrame != null) {
+                        ArenaMapViewport(carId, arenaMapFrame, Modifier.weight(1.5f).fillMaxHeight())
+                    }
                     SteeringControlCard(Modifier.weight(1f).fillMaxHeight(), joystick.first,
                         enabled, compact, resetToken, onSteer, { onSteer(0f) })
                 }

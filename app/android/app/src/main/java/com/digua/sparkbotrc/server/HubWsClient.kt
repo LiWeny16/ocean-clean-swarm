@@ -6,6 +6,7 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -68,6 +69,9 @@ class HubWsClient {
 
     private val _arenaCars = MutableStateFlow<Map<String, TankProtocol.ArenaCarSnapshot>>(emptyMap())
     val arenaCars: StateFlow<Map<String, TankProtocol.ArenaCarSnapshot>> = _arenaCars.asStateFlow()
+
+    private val _arenaMapFrame = MutableStateFlow<ArenaMapFrame?>(null)
+    val arenaMapFrame: StateFlow<ArenaMapFrame?> = _arenaMapFrame.asStateFlow()
 
     private val _matchState = MutableStateFlow("idle")
     val matchState: StateFlow<String> = _matchState.asStateFlow()
@@ -246,6 +250,7 @@ class HubWsClient {
                             _arenaScores.value = msg.scores
                             _leaderboard.value = msg.leaderboard
                             _arenaCars.value = msg.cars
+                            _arenaMapFrame.value = ArenaMapFrame(msg.cars, SystemClock.elapsedRealtime())
                             val confirmed = _confirmedCarId.value
                             if (_pendingCarId.value == null && confirmed != null && msg.boundCar != confirmed) {
                                 desiredCarId = ""
@@ -315,6 +320,7 @@ class HubWsClient {
         _hubConnected.value = false
         clearBindingLocked()
         _arenaCars.value = emptyMap()
+        _arenaMapFrame.value = null
         lastInboundAtMs = 0L
         runCatching { previous?.close() }
     }

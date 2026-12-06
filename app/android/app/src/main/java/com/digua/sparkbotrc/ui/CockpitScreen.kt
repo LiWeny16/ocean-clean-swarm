@@ -64,10 +64,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.digua.sparkbotrc.server.ArenaMapFrame
 import com.digua.sparkbotrc.server.ServerStatus
 import com.digua.sparkbotrc.server.TankProtocol
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
 
 @Composable
@@ -80,6 +82,7 @@ fun CockpitScreen(
     leaderboard: List<TankProtocol.LeaderboardEntry>,
     arenaScores: TankProtocol.ArenaScores,
     arenaCars: Map<String, TankProtocol.ArenaCarSnapshot>,
+    arenaMapFrame: StateFlow<ArenaMapFrame?>,
     serverStatus: ServerStatus,
     clientConnected: Boolean,
     clientAddress: String?,
@@ -107,7 +110,7 @@ fun CockpitScreen(
     if (hubMode) {
         PlayerCockpitScreen(selectedCarId, matchState, matchRemainingS, arenaCars[selectedCarId],
             hubConnected && clientConnected, joystickXY, onThrottleChanged, onSteerChanged, onStopPlayerMotion,
-            onBackToDock, onOpenSettings, onOpenAdmin)
+            onBackToDock, onOpenSettings, onOpenAdmin, arenaMapFrame)
         return
     }
     val context = LocalContext.current
