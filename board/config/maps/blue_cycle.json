@@ -113,15 +113,15 @@
       "radius_cm": 1,
       "offset_reference": "base_right_edge_to_circle_center",
       "right_edge_offset_cm": 5.5,
-      "line_reference": "nominal_radius_at_stroke_center",
-      "stroke_cm": 0.05,
       "rgba": [
         255,
         255,
         255,
         255
       ],
-      "purpose": "cable_cutting_guide"
+      "purpose": "cable_cutting_guide",
+      "fill": "solid",
+      "radius_reference": "filled_circle_boundary"
     }
   },
   "whirlpool": {
