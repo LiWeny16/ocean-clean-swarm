@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -44,7 +45,7 @@ import kotlin.math.min
 internal fun ThrottleControlCard(
     modifier: Modifier, value: Float, enabled: Boolean, compact: Boolean, resetToken: Int,
     onChange: (Float) -> Unit, onRelease: () -> Unit
-) = ControlCard(modifier, "推进器（前进 / 后退）", Icons.Rounded.Toys, enabled, compact) {
+) = ControlCard(modifier, "推进器（前进 / 后退）", Icons.Rounded.Toys, enabled, compact, mirror = false) {
     DirectionLabel("▲  前进")
     MomentaryAxisControl(Modifier.weight(1f).fillMaxWidth(), JoystickAxisMode.VERTICAL_ONLY,
         value, enabled, resetToken, "throttle-control", "推进器，上推前进，下拉后退，松手停止", onChange, onRelease)
@@ -55,7 +56,7 @@ internal fun ThrottleControlCard(
 internal fun SteeringControlCard(
     modifier: Modifier, value: Float, enabled: Boolean, compact: Boolean, resetToken: Int,
     onChange: (Float) -> Unit, onRelease: () -> Unit
-) = ControlCard(modifier, "方向（左 / 右）", Icons.Rounded.Gamepad, enabled, compact) {
+) = ControlCard(modifier, "方向（左 / 右）", Icons.Rounded.Gamepad, enabled, compact, mirror = true) {
     MomentaryAxisControl(Modifier.weight(1f).fillMaxWidth(), JoystickAxisMode.HORIZONTAL_ONLY,
         value, enabled, resetToken, "steering-control", "方向，向左左转，向右右转，松手回正", onChange, onRelease)
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -67,7 +68,7 @@ internal fun SteeringControlCard(
 
 @Composable
 private fun ControlCard(
-    modifier: Modifier, title: String, icon: ImageVector, enabled: Boolean, compact: Boolean,
+    modifier: Modifier, title: String, icon: ImageVector, enabled: Boolean, compact: Boolean, mirror: Boolean,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(modifier.shadow(3.dp, RoundedCornerShape(28.dp))
@@ -82,8 +83,11 @@ private fun ControlCard(
             Text(title, color = OceanUi.Ink, fontSize = if (compact) 17.sp else 20.sp,
                 fontWeight = FontWeight.ExtraBold, maxLines = 1, modifier = Modifier.padding(start = 10.dp))
         }
-        Column(Modifier.fillMaxWidth().weight(1f).background(OceanUi.Shallow, RoundedCornerShape(23.dp))
-            .padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, content = content)
+        Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(23.dp))) {
+            ControlWellScenery(Modifier.matchParentSize(), mirror)
+            Column(Modifier.fillMaxSize().padding(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, content = content)
+        }
     }
 }
 

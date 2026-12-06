@@ -98,13 +98,15 @@ fun PlayerControlScreen(
                     onDismiss = { menuOpen = false },
                     onSettings = { menuOpen = false; stopControls(); onSettings() },
                     onAdmin = { menuOpen = false; stopControls(); onAdmin() })
-                Column(Modifier.fillMaxWidth().height(if (compact) 108.dp else 126.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center) {
-                    ScorePanel(car?.score ?: 0, compact)
-                    StatsRow(car, compact)
-                    Spacer(Modifier.height(4.dp))
-                    PenaltyStateBanner(connected, matchState, car, compact)
+                Box(Modifier.fillMaxWidth().height(if (compact) 108.dp else 126.dp)) {
+                    PlayerHudScenery(Modifier.matchParentSize())
+                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center) {
+                        ScorePanel(car?.score ?: 0, compact)
+                        StatsRow(car, compact)
+                        Spacer(Modifier.height(4.dp))
+                        PenaltyStateBanner(connected, matchState, car, compact)
+                    }
                 }
                 Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp)) {
