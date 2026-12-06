@@ -83,7 +83,7 @@
       "id": "island_rdk",
       "center_cm": [
         122,
-        58
+        74.5
       ],
       "size_cm": [
         15,
@@ -155,44 +155,39 @@
       "id": "lower_a",
       "center_cm": [
         158,
-        59
+        49
       ],
       "size_cm": [
         32,
-        32
+        14
       ],
       "trash_type": "foam",
       "score": 2,
-      "exclude": [
-        "lower_b",
-        "lower_c"
-      ]
+      "exclude": []
     },
     {
       "id": "lower_b",
       "center_cm": [
-        158,
-        59
+        161,
+        64
       ],
       "size_cm": [
-        24,
-        24
+        26,
+        12
       ],
       "trash_type": "bottle_cap",
       "score": 4,
-      "exclude": [
-        "lower_c"
-      ]
+      "exclude": []
     },
     {
       "id": "lower_c",
       "center_cm": [
-        158,
-        59
+        164,
+        77
       ],
       "size_cm": [
-        16,
-        16
+        20,
+        10
       ],
       "trash_type": "fishing_net",
       "score": 6,
@@ -216,7 +211,7 @@
     "settle_seconds": 1.5,
     "wrong_category_score": 0,
     "allow_repeat_scoring": false,
-    "boundary_convention": "rectangles: min inclusive, max exclusive; exclude children before scoring",
+    "boundary_convention": "rectangles: min inclusive, max exclusive; all scoring regions are disjoint",
     "rounded_art_corners": "Scoring remains rectangular, including rounded-corner ocean pixels inside engineering rectangle."
   },
   "schema_version": "1.0.0",

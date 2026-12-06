@@ -139,7 +139,7 @@ class AIBotController:
         self._zone_targets = {}
         for name, zone in config.arena.zones.items():
             x0, y0, x1, y1 = zone.rect
-            # Sampling cell centres also finds targets in the 4 cm nested rings.
+            # Sample valid targets inside each configured recycling region.
             self._zone_targets[name] = [
                 (round(x0 + 0.02 + ix * 0.04, 6), round(y0 + 0.02 + iy * 0.04, 6))
                 for ix in range(round((x1 - x0) / 0.04))

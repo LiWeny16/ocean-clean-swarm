@@ -1,10 +1,9 @@
 {
   "status": "PASS_WITH_NOTES",
-  "config_sha256": "943b2dd683e740cf8820c91c73b247fe21191df73e169056557e8e3b153e2242",
-  "baseline": "references/map_config_before_island_expansion.json",
+  "config_sha256": "2b6ed237aadc8c756ad8f7581bd410ac9444ef9d7ac6259831d64b1c074884b1",
+  "baseline": "references/map_config_before_separation.json",
   "units": "cm",
-  "measurement": "Axis-aligned boundary distances/projections; buoy rope centre lines are boundaries.",
-  "rendered_geometry": "Actual alpha >=16 mask bounds; hidden arm base uses verified engineering geometry.",
+  "measurement": "Axis-aligned distances/projections. Old nested A/B/C gaps are null; negative projections are not corridors.",
   "clearances": [
     {
       "id": "whirlpool_to_arm_horizontal",
@@ -17,38 +16,38 @@
     },
     {
       "id": "arm_to_rdk_horizontal_projection",
-      "label": "机械臂底座 → RDK 岛（水平投影）",
-      "before_cm": 15.5,
+      "label": "机械臂 → RDK 岛（水平投影）",
+      "before_cm": 15.0,
       "after_cm": 15.0,
-      "change_cm": -0.5,
+      "change_cm": 0.0,
       "actual_raster_cm": 15.0,
       "raster_error_cm": 0.0
     },
     {
       "id": "left_island_to_bottom_boundary",
       "label": "左岛 → 下浮标线",
-      "before_cm": 13.75,
+      "before_cm": 13.25,
       "after_cm": 13.25,
-      "change_cm": -0.5,
+      "change_cm": 0.0,
       "actual_raster_cm": 13.25,
       "raster_error_cm": 0.0
     },
     {
       "id": "lower_island_to_bottom_boundary",
       "label": "中下岛 → 下浮标线",
-      "before_cm": 12.0,
+      "before_cm": 11.5,
       "after_cm": 11.5,
-      "change_cm": -0.5,
+      "change_cm": 0.0,
       "actual_raster_cm": 11.5,
       "raster_error_cm": 0.0
     },
     {
       "id": "rdk_to_bottom_boundary",
-      "label": "RDK 岛 → 下浮标线",
-      "before_cm": 20.0,
-      "after_cm": 19.5,
-      "change_cm": -0.5,
-      "actual_raster_cm": 19.5,
+      "label": "RDK 岛 → 下浮标线（不通车）",
+      "before_cm": 19.5,
+      "after_cm": 3.0,
+      "change_cm": -16.5,
+      "actual_raster_cm": 3.0,
       "raster_error_cm": 0.0
     },
     {
@@ -62,20 +61,74 @@
     },
     {
       "id": "between_recycling_zones",
-      "label": "上下回收区之间",
+      "label": "上方 A → 下方 A（色区间隔）",
       "before_cm": 8.0,
-      "after_cm": 8.0,
-      "change_cm": 0.0,
-      "actual_raster_cm": 8.0,
+      "after_cm": 7.0,
+      "change_cm": -1.0,
+      "actual_raster_cm": 7.0,
       "raster_error_cm": 0.0
     },
     {
       "id": "upper_island_to_top_boundary",
       "label": "中上岛 → 上浮标线",
-      "before_cm": 9.0,
+      "before_cm": 8.5,
       "after_cm": 8.5,
-      "change_cm": -0.5,
+      "change_cm": 0.0,
       "actual_raster_cm": 8.5,
+      "raster_error_cm": 0.0
+    },
+    {
+      "id": "arm_to_rdk_vertical_projection",
+      "label": "机械臂 → RDK 岛（垂直投影）",
+      "before_cm": 0.0,
+      "after_cm": 16.5,
+      "change_cm": 16.5,
+      "actual_raster_cm": 16.5,
+      "raster_error_cm": 0.0
+    },
+    {
+      "id": "rdk_to_yellow_horizontal",
+      "label": "RDK 岛 → 黄色 B（水平）",
+      "before_cm": 16.5,
+      "after_cm": 18.5,
+      "change_cm": 2.0,
+      "actual_raster_cm": 18.5,
+      "raster_error_cm": 0.0
+    },
+    {
+      "id": "rdk_to_red_horizontal",
+      "label": "RDK 岛 → 红色 C（水平）",
+      "before_cm": 20.5,
+      "after_cm": 24.5,
+      "change_cm": 4.0,
+      "actual_raster_cm": 24.5,
+      "raster_error_cm": 0.0
+    },
+    {
+      "id": "lower_a_to_b",
+      "label": "下方 A → B（色区间隔）",
+      "before_cm": null,
+      "after_cm": 2.0,
+      "change_cm": null,
+      "actual_raster_cm": 2.0,
+      "raster_error_cm": 0.0
+    },
+    {
+      "id": "lower_b_to_c",
+      "label": "下方 B → C（色区间隔）",
+      "before_cm": null,
+      "after_cm": 2.0,
+      "change_cm": null,
+      "actual_raster_cm": 2.0,
+      "raster_error_cm": 0.0
+    },
+    {
+      "id": "red_to_bottom_boundary",
+      "label": "红色 C → 下浮标线",
+      "before_cm": 18.0,
+      "after_cm": 3.0,
+      "change_cm": -15.0,
+      "actual_raster_cm": 3.0,
       "raster_error_cm": 0.0
     }
   ],
@@ -86,8 +139,8 @@
   "vehicle_diagonal_cm": 11.313708498984761,
   "routing_status": "PASS",
   "limitations": [
-    "投影净宽不是完整路径的最小通行宽度。",
-    "回收色区非障碍，其间距不等同实体夹道。",
-    "未模拟定位误差、车辆动力学、多车、推送或机械臂运动范围。"
+    "色区可驶入，色区间距不等于实体夹道。",
+    "RDK 岛下方 3 cm 不通车。",
+    "未验证推送、定位误差、多车、动力学或机械臂扫掠。"
   ]
 }
