@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "project": "Ocean Clean Swarm (蓝色循环)",
+  "aruco_dict": "DICT_4X4_50",
+  "marker_core_size_mm": 20.0,
+  "quiet_zone_2d_mm": 4.0,
+  "quiet_zone_3d_mm": 2.2,
+  "orientation_convention": "Top edge of marker (row 0 / OpenCV corner0->corner1) points toward robot FRONT (-Y in helmet CAD).",
+  "cars": [
+    {
+      "car_id": "A1",
+      "marker_id": 1,
+      "role": "player",
+      "png_2d": "2d/marker_01_A1.png",
+      "stl_3d_combined": "3d/A1/aruco_A1_id1_combined.stl",
+      "stl_3d_white_base": "3d/A1/aruco_A1_id1_white_base.stl",
+      "stl_3d_black_bits": "3d/A1/aruco_A1_id1_black_bits.stl"
+    },
+    {
+      "car_id": "A2",
+      "marker_id": 2,
+      "role": "player",
+      "png_2d": "2d/marker_02_A2.png",
+      "stl_3d_combined": "3d/A2/aruco_A2_id2_combined.stl",
+      "stl_3d_white_base": "3d/A2/aruco_A2_id2_white_base.stl",
+      "stl_3d_black_bits": "3d/A2/aruco_A2_id2_black_bits.stl"
+    },
+    {
+      "car_id": "A3",
+      "marker_id": 3,
+      "role": "ai_safe",
+      "png_2d": "2d/marker_03_A3.png",
+      "stl_3d_combined": "3d/A3/aruco_A3_id3_combined.stl",
+      "stl_3d_white_base": "3d/A3/aruco_A3_id3_white_base.stl",
+      "stl_3d_black_bits": "3d/A3/aruco_A3_id3_black_bits.stl"
+    },
+    {
+      "car_id": "A4",
+      "marker_id": 4,
+      "role": "ai_risky",
+      "png_2d": "2d/marker_04_A4.png",
+      "stl_3d_combined": "3d/A4/aruco_A4_id4_combined.stl",
+      "stl_3d_white_base": "3d/A4/aruco_A4_id4_white_base.stl",
+      "stl_3d_black_bits": "3d/A4/aruco_A4_id4_black_bits.stl"
+    },
+    {
+      "car_id": "A5",
+      "marker_id": 5,
+      "role": "reserved_spare",
+      "png_2d": "2d/marker_05_A5.png",
+      "stl_3d_combined": "3d/A5/aruco_A5_id5_combined.stl",
+      "stl_3d_white_base": "3d/A5/aruco_A5_id5_white_base.stl",
+      "stl_3d_black_bits": "3d/A5/aruco_A5_id5_black_bits.stl"
+    }
+  ],
+  "arena_corners": [
+    {
+      "corner": "CORNER_BL",
+      "marker_id": 10,
+      "world_xy_m": [
+        0.0,
+        0.0
+      ],
+      "png_2d": "calibration/marker_10_CORNER-BL.png"
+    },
+    {
+      "corner": "CORNER_BR",
+      "marker_id": 11,
+      "world_xy_m": [
+        1.8,
+        0.0
+      ],
+      "png_2d": "calibration/marker_11_CORNER-BR.png"
+    },
+    {
+      "corner": "CORNER_TR",
+      "marker_id": 12,
+      "world_xy_m": [
+        1.8,
+        0.9
+      ],
+      "png_2d": "calibration/marker_12_CORNER-TR.png"
+    },
+    {
+      "corner": "CORNER_TL",
+      "marker_id": 13,
+      "world_xy_m": [
+        0.0,
+        0.9
+      ],
+      "png_2d": "calibration/marker_13_CORNER-TL.png"
+    }
+  ],
+  "vehicle_print_sheet": {
+    "pdf": "2d/A1-A5-A4.pdf",
+    "png": "2d/A1-A5-A4.png"
+  }
+}

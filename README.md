@@ -121,18 +121,18 @@ cp -n board/config/arena.yaml board/config/arena.local.yaml
 
 ### 2. Gemini 335 与场地标定
 
-在 S100 上接好相机，安装 Orbbec 可选依赖，并生成 ArUco 标签：
+在 S100 上接好相机并安装 Orbbec 可选依赖。
 
 ```bash
 uv sync --project board --locked --extra dev --extra orbbec
-uv run --project board --locked --extra dev --extra orbbec python board/scripts/generate_markers.py --out board/output/markers
 ```
 
-生成的是独立标签 PNG 与 A4 排版 PNG，**没有 PDF 导出**。A4 图按 210 × 297 mm、100% 原尺寸打印，测量黑色编码区为 20 × 20 mm，保留白边；PNG 的文件名写有 300 DPI，但不能依赖打印软件自动识别物理尺寸。
+普通打印机使用 [A1–A5 A4 打印稿](assets/markers/2d/A1-A5-A4.pdf)。选 100% 实际大小，测量黑色编码区为 20 × 20 mm，保留白边。每车对应的 PNG 和 3D 双色码片见 [定位资产](assets/markers/README.md)。
 
-使用 `DICT_4X4_50`：车顶 ID 1–4 对应 A1–A4，编码的上边中点方向朝车头。场地码中心 ID **10、11、12、13** 分别对应运行坐标的左下、右下、右上、左上角。S100 启动后，四角在同一帧可见时自动求单应矩阵，并用于车辆和垃圾定位。四码中心必须对应 180 × 90 cm 场地四角，不能随意缩进。
+车顶标签采用 `DICT_4X4_50`，A1–A5 分别是 ID 1–5，标签上边朝车头。比赛配置使用 A1–A4，A5 为备用。场地标定码 10、11、12、13 的中心分别对应 180 × 90 cm 比赛区域的左下、右下、右上、左上角。
 
-印刷配置为左上角原点、厘米；运行坐标为左下角原点、米：`x=x_cm/100`、`y=(90-y_cm)/100`。尚未取得四角标定时，代码退回按画幅线性估计，**不会自动禁止开局**；必须在开始前人工检查大屏坐标、车头方向与实物一致。移动相机后重新标定，勿继续使用旧矩阵。详见 [标签约定](docs/protocols/markers.md)。
+印刷坐标从左上角起算，单位为厘米。主控坐标从左下角起算，单位为米（`x=x_cm/100`，`y=(90-y_cm)/100`）。四角同时可见时主控求出桌面映射。标定过期或图像尺寸变化时，主控暂停发布定位，直到重新读齐四角。详见 [标签约定](docs/protocols/markers.md)。
+
 
 ### 3. 小车固件、配网与注册
 
