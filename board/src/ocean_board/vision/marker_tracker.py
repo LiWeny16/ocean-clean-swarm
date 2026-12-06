@@ -70,8 +70,14 @@ class MarkerTracker:
         if not cv2.isContourConvex(src) or cv2.contourArea(src) < 1.0:
             return
 
-        w, h = self._config.arena.width_m, self._config.arena.height_m
-        dst = np.array([[0, 0], [w, 0], [w, h], [0, h]], dtype=np.float32)
+        arena = self._config.arena
+        left, bottom, right, top = self._config.camera.corner_marker_rect_m or (
+            0.0, 0.0, arena.width_m, arena.height_m
+        )
+        dst = np.array(
+            [[left, bottom], [right, bottom], [right, top], [left, top]],
+            dtype=np.float32,
+        )
         transform = cv2.getPerspectiveTransform(src, dst)
         if np.isfinite(transform).all() and np.linalg.matrix_rank(transform) == 3:
             self._homography = transform

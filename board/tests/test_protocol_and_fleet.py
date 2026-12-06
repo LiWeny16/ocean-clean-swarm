@@ -4,8 +4,9 @@ import asyncio
 import json
 
 import pytest
+from pydantic import ValidationError
 
-from ocean_board.config import load_config
+from ocean_board.config import CameraConfig, load_config
 from ocean_board.hub.arm_bridge import ArmBridge
 from ocean_board.hub.fleet_manager import FleetManager
 from ocean_board.hub.ws_server import AppClientSession, HubWsServer
@@ -176,6 +177,31 @@ def test_corner_calibration_is_required_and_expires(monkeypatch) -> None:
     now[0] += cfg.camera.calibration_max_age_s
     assert not any(p.visible for p in tracker.track(missing_corner).values())
     assert tracker.track(full_frame)["A1"].visible
+
+
+def test_corner_calibration_uses_measured_marker_centers() -> None:
+    cfg = load_config()
+    frame = MockArenaBackend(cfg.camera).read().color_bgr
+    default_pose = MarkerTracker(cfg).track(frame)["A1"]
+    bounds = (0.18, 0.11, 1.37, 0.81)
+    cfg.camera = CameraConfig.model_validate(
+        {**cfg.camera.model_dump(), "corner_marker_rect_m": bounds}
+    )
+    measured_pose = MarkerTracker(cfg).track(frame)["A1"]
+    left, bottom, right, top = bounds
+
+    assert default_pose.visible and measured_pose.visible
+    assert measured_pose.x == pytest.approx(
+        left + default_pose.x * (right - left) / cfg.arena.width_m, abs=0.002
+    )
+    assert measured_pose.y == pytest.approx(
+        bottom + default_pose.y * (top - bottom) / cfg.arena.height_m, abs=0.002
+    )
+
+
+def test_camera_rejects_inverted_corner_marker_rectangle() -> None:
+    with pytest.raises(ValidationError, match="positive width and height"):
+        CameraConfig(corner_marker_rect_m=(0.5, 0.0, 0.4, 0.8))
 
 
 async def test_ai_stops_when_car_pose_is_lost() -> None:

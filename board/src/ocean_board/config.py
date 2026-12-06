@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, FiniteFloat, field_validator
 
 CarRole = Literal["player", "ai_safe", "ai_risky"]
 TrashType = Literal["foam", "bottle_cap", "fishing_net"]
@@ -34,6 +34,18 @@ class CameraConfig(BaseModel):
     aruco_dict: str = "DICT_4X4_50"
     marker_size_m: float = 0.02
     calibration_max_age_s: float = Field(default=3.0, gt=0)
+    corner_marker_rect_m: tuple[FiniteFloat, FiniteFloat, FiniteFloat, FiniteFloat] | None = None
+
+    @field_validator("corner_marker_rect_m")
+    @classmethod
+    def _validate_corner_marker_rect(
+        cls, rect: tuple[float, float, float, float] | None
+    ) -> tuple[float, float, float, float] | None:
+        if rect is not None:
+            left, bottom, right, top = rect
+            if left >= right or bottom >= top:
+                raise ValueError("corner marker rectangle must have positive width and height")
+        return rect
 
 
 class IslandConfig(BaseModel):

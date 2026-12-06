@@ -23,6 +23,8 @@ camera:
   aruco_dict: "DICT_4X4_50"
   marker_size_m: 0.02
   calibration_max_age_s: 3.0
+  # 角码中心围成的矩形，按 [左, 下, 右, 上] 填写场地坐标（米）。
+  # corner_marker_rect_m: [0.10, 0.08, 1.70, 0.82]
 
 # Single geometry/rules source shared with the confirmed 180 × 90 cm print map.
 map_file: maps/blue_cycle.json
