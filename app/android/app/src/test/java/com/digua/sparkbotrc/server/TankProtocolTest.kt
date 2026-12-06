@@ -11,6 +11,13 @@ import org.junit.Test
 class TankProtocolTest {
 
     @Test
+    fun `dog emergency stop from the lobby needs no car selection`() {
+        val command = TankProtocol.json.parseToJsonElement(TankProtocol.encodeDogEstop()).jsonObject
+        assertEquals("estop", command["type"]?.jsonPrimitive?.content)
+        assertFalse(command.containsKey("car_id"))
+    }
+
+    @Test
     fun `encodeMove clamps range and includes type move`() {
         val raw = TankProtocol.encodeMove(1.5f, -1.8f)
         val obj = TankProtocol.json.parseToJsonElement(raw).jsonObject

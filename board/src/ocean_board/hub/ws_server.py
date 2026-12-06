@@ -244,7 +244,7 @@ class HubWsServer:
             await session.ws.send(json.dumps({"type": "admin_ack", "ok": session.is_admin}))
             return
         privileged = {"match_start", "match_pause", "match_resume", "match_reset", "match_finish",
-                      "estop_all", "set_car_role", "set_game_params", "arm_spawn", "dog_react",
+                      "estop_all", "set_car_role", "set_game_params", "arm_spawn", "dog_react", "dog_resume",
                       "shake", "speed", "light", "dance", "motor_config", "emotion", "game_event"}
         if msg_type in privileged and not session.is_admin:
             await session.ws.send(json.dumps({"type": "error", "code": "admin_required"}))
@@ -300,7 +300,17 @@ class HubWsServer:
             )
             return
 
+        if msg_type == "dog_resume":
+            ok = await self._dog_bridge.resume()
+            await session.ws.send(json.dumps({
+                "type": "match_ack", "cmd": msg_type, "ok": ok,
+                "message": "" if ok else "未收到机器狗的恢复确认",
+            }, ensure_ascii=False))
+            return
+
         if msg_type in ("match_start", "match_pause", "match_resume", "match_reset", "match_finish", "set_car_role", "set_game_params", "estop_all", "arm_spawn"):
+            if msg_type == "estop_all":
+                await self._dog_bridge.stop()
             if self._match_command_handler is not None:
                 reply = await self._match_command_handler(raw)
                 if reply is not None:
@@ -310,6 +320,9 @@ class HubWsServer:
 
         bound_car = self._active_binding(session)
         target_car = str(raw.get("car_id") or bound_car or "").strip().upper()
+        if msg_type == "estop" and not target_car:
+            await self._dog_bridge.stop()
+            return
         if not target_car:
             return
         if not session.is_admin and target_car != bound_car:
@@ -327,7 +340,7 @@ class HubWsServer:
                 source="player",
             )
         elif msg_type == "estop":
-            await self._fleet.send_stop(target_car)
+            await asyncio.gather(self._fleet.send_stop(target_car), self._dog_bridge.stop())
             await self._fleet.send_game_event(target_car, "estop", message="Emergency Stop!")
         elif msg_type == "shake":
             slot = self._fleet.get_slot(target_car)

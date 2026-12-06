@@ -259,6 +259,8 @@ object TankProtocol {
     fun encodeEstop(carId: String): String =
         json.encodeToString(EstopCommand(carId = carId))
 
+    fun encodeDogEstop(): String = """{"type":"estop"}"""
+
     fun encodeDiscoverAck(wsPort: Int): String =
         json.encodeToString(DiscoverAck(wsPort = wsPort))
 

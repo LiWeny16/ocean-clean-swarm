@@ -156,6 +156,47 @@ async def test_concurrent_app_switches_cannot_claim_the_same_car(monkeypatch) ->
     assert second.bound_car_id == "A2"
 
 
+async def test_mobile_estop_latches_dog_and_requires_confirmed_admin_resume() -> None:
+    cfg = load_config()
+    fleet = FleetManager(cfg)
+    hub = HubWsServer(cfg, fleet, ArmBridge(cfg))
+    dog = DummyWs()
+    await hub._dog_bridge.handle_message(dog, {"type": "dog_register", "host_control": True})
+    assert json.loads(dog.sent[-1]) == {"type": "dog_control", "action": "sync"}
+
+    lobby = AppClientSession(ws=DummyWs())
+    await hub._handle_app_message(lobby, {"type": "estop"})
+    assert json.loads(dog.sent[-1]) == {"type": "dog_control", "action": "stop"}
+    assert hub._dog_bridge.snapshot()["stopped"]
+    assert not await hub._dog_bridge.react("cheer")
+    await hub._handle_app_message(lobby, {"type": "dog_resume"})
+    assert json.loads(lobby.ws.sent[-1])["code"] == "admin_required"
+
+    reconnected = DummyWs()
+    hub._dog_bridge.on_disconnected(dog)
+    await hub._dog_bridge.handle_message(reconnected, {"type": "dog_register", "host_control": True})
+    assert json.loads(reconnected.sent[-1]) == {"type": "dog_control", "action": "stop"}
+    admin = AppClientSession(ws=DummyWs(), is_admin=True)
+    resuming = asyncio.create_task(hub._handle_app_message(admin, {"type": "dog_resume"}))
+    await asyncio.wait_for(_wait_for_message(reconnected, "resume"), timeout=1)
+    await hub._dog_bridge.handle_message(reconnected, {"type": "dog_control_ack", "action": "resume", "stopped": False})
+    await asyncio.wait_for(resuming, timeout=1)
+    assert json.loads(admin.ws.sent[-1])["ok"] is True
+
+    car = DummyWs()
+    await fleet.on_car_telemetry(car, {"type": "telemetry", "car_id": "A2"})
+    await hub._handle_app_message(lobby, {"type": "bind_car", "car_id": "A2", "client_name": "phone"})
+    await hub._handle_app_message(lobby, {"type": "estop", "car_id": "A2"})
+    assert {"type": "move", "x": 0.0, "y": 0.0} in map(json.loads, car.sent)
+    assert json.loads(reconnected.sent[-1]) == {"type": "dog_control", "action": "stop"}
+    await asyncio.gather(*hub._command_tasks)
+
+
+async def _wait_for_message(ws: DummyWs, action: str) -> None:
+    while not any(json.loads(message).get("action") == action for message in ws.sent):
+        await asyncio.sleep(0)
+
+
 def test_corner_calibration_is_required_and_expires(monkeypatch) -> None:
     from ocean_board.vision import marker_tracker
 

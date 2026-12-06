@@ -500,9 +500,14 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     fun emergencyStop() {
         stopPlayerMotion()
         if (settings.value.hubMode) {
-            viewModelScope.launch(wsTxDispatcher) { hubClient.sendEstop() }
+            viewModelScope.launch(wsTxDispatcher) {
+                val sent = hubClient.sendEstop()
+                _notice.value = if (sent) ActionNotice("已发送急停指令")
+                else ActionNotice("主控未连接，急停指令未送达", isError = true)
+            }
+        } else {
+            _notice.value = ActionNotice("已发送小车停止指令")
         }
-        _notice.value = ActionNotice("已发送急停指令 (0, 0)")
     }
 
     fun triggerDance() {

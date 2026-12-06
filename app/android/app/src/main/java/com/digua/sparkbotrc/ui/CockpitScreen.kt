@@ -110,7 +110,7 @@ fun CockpitScreen(
     if (hubMode) {
         PlayerCockpitScreen(selectedCarId, matchState, matchRemainingS, arenaCars[selectedCarId],
             hubConnected && clientConnected, joystickXY, onThrottleChanged, onSteerChanged, onStopPlayerMotion,
-            onBackToDock, onOpenSettings, onOpenAdmin, arenaMapFrame)
+            onBackToDock, onOpenSettings, onOpenAdmin, arenaMapFrame, onEmergencyStop)
         return
     }
     val context = LocalContext.current

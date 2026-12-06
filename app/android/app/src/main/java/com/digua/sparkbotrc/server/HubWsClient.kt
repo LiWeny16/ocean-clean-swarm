@@ -342,7 +342,9 @@ class HubWsClient {
         return sendRaw("""{"type":"move","car_id":"$carId","x":$sx,"y":$sy}""")
     }
 
-    fun sendEstop(): Boolean = _confirmedCarId.value?.let { sendRaw(TankProtocol.encodeEstop(it)) } ?: false
+    fun sendEstop(): Boolean = sendRaw(
+        _confirmedCarId.value?.let(TankProtocol::encodeEstop) ?: TankProtocol.encodeDogEstop()
+    )
 
     fun sendDance(): Boolean = sendRaw("""{"type":"dance","car_id":"$desiredCarId"}""")
 

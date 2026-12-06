@@ -131,6 +131,7 @@ class MainActivity : ComponentActivity() {
                             onPreviewSelectCar = vm::selectCarId,
                             onBoardShip = vm::boardShip,
                             onReconnectHub = vm::reconnectHub,
+                            onEmergencyStop = vm::emergencyStop,
                             onOpenSettings = {
                                 vm.refreshLocalIps()
                                 showSettings = true

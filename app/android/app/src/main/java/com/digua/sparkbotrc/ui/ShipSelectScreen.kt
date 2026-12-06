@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.DirectionsBoat
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -88,7 +89,8 @@ fun ShipSelectScreen(
     onPreviewSelectCar: (String) -> Unit,
     onBoardShip: (String) -> Unit,
     onReconnectHub: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onEmergencyStop: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val currentSelection = previewCarId?.takeIf { it.isNotEmpty() }
@@ -177,6 +179,14 @@ fun ShipSelectScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        if (onEmergencyStop != null) {
+                            IconButton(
+                                onClick = onEmergencyStop,
+                                modifier = Modifier.size(48.dp).background(Color(0xFFB91C32), CircleShape)
+                            ) {
+                                Icon(Icons.Rounded.StopCircle, "机器狗急停", tint = Color.White)
+                            }
+                        }
 
                         Surface(
                             onClick = {

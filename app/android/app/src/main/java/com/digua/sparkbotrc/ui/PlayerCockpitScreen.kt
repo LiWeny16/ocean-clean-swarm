@@ -12,8 +12,9 @@ fun PlayerCockpitScreen(
     car: TankProtocol.ArenaCarSnapshot?, connected: Boolean, joystick: Pair<Float, Float>,
     onThrottle: (Float) -> Unit, onSteer: (Float) -> Unit, onStop: () -> Unit,
     onBack: () -> Unit, onSettings: () -> Unit, onAdmin: () -> Unit,
-    arenaMapFrame: StateFlow<ArenaMapFrame?>
+    arenaMapFrame: StateFlow<ArenaMapFrame?>,
+    onEmergencyStop: () -> Unit
 ) = PlayerControlScreen(
     carId, matchState, remainingS, car, connected, joystick,
-    onThrottle, onSteer, onStop, onBack, onSettings, onAdmin, arenaMapFrame
+    onThrottle, onSteer, onStop, onBack, onSettings, onAdmin, arenaMapFrame, onEmergencyStop
 )

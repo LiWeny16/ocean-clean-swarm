@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -41,7 +42,8 @@ fun PlayerControlScreen(
     car: TankProtocol.ArenaCarSnapshot?, connected: Boolean, joystick: Pair<Float, Float>,
     onThrottle: (Float) -> Unit, onSteer: (Float) -> Unit, onStop: () -> Unit,
     onBack: () -> Unit, onSettings: () -> Unit, onAdmin: () -> Unit,
-    arenaMapFrame: StateFlow<ArenaMapFrame?>? = null
+    arenaMapFrame: StateFlow<ArenaMapFrame?>? = null,
+    onEmergencyStop: (() -> Unit)? = null
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     // Cancels both held pointers after a full stop; a fresh touch is required to move again.
@@ -100,7 +102,11 @@ fun PlayerControlScreen(
                     onMenu = { stopControls(); menuOpen = true },
                     onDismiss = { menuOpen = false },
                     onSettings = { menuOpen = false; stopControls(); onSettings() },
-                    onAdmin = { menuOpen = false; stopControls(); onAdmin() })
+                    onAdmin = { menuOpen = false; stopControls(); onAdmin() },
+                    onEmergencyStop = onEmergencyStop?.let { emergency -> {
+                        resetToken++
+                        emergency()
+                    } })
                 Box(Modifier.fillMaxWidth().height(if (compact) 108.dp else 126.dp)) {
                     PlayerHudScenery(Modifier.matchParentSize())
                     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
@@ -130,7 +136,7 @@ fun PlayerControlScreen(
 private fun PlayerTopBar(
     carId: String, remainingS: Float, menuOpen: Boolean,
     onBack: () -> Unit, onMenu: () -> Unit, onDismiss: () -> Unit,
-    onSettings: () -> Unit, onAdmin: () -> Unit
+    onSettings: () -> Unit, onAdmin: () -> Unit, onEmergencyStop: (() -> Unit)?
 ) {
     Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onBack, Modifier.size(48.dp).background(OceanUi.DeepBlue, CircleShape)) {
@@ -146,6 +152,12 @@ private fun PlayerTopBar(
                 fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.testTag("match-time"))
         }
         Spacer(Modifier.width(12.dp))
+        if (onEmergencyStop != null) {
+            IconButton(onEmergencyStop, Modifier.size(48.dp).background(Color(0xFFCC304F), CircleShape)) {
+                Icon(Icons.Rounded.StopCircle, "急停小车和机器狗", tint = Color.White, modifier = Modifier.size(26.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+        }
         Box {
             IconButton(onMenu, Modifier.size(48.dp).background(OceanUi.DeepBlue, CircleShape)) {
                 Icon(Icons.Rounded.Menu, "菜单", tint = Color.White, modifier = Modifier.size(28.dp))
