@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 CarRole = Literal["player", "ai_safe", "ai_risky"]
 TrashType = Literal["foam", "bottle_cap", "fishing_net"]
@@ -39,6 +39,10 @@ class CameraConfig(BaseModel):
     aruco_dict: str = "DICT_4X4_50"
     marker_size_m: float = 0.02
     calibration_max_age_s: float = Field(default=3.0, gt=0)
+    corner_marker_rect_m: tuple[float, float, float, float] | None = None
+    roof_scale: float = Field(default=1.0, gt=0)
+    roof_offset_m: tuple[float, float] = (0.0, 0.0)
+    detector_profile: Literal["auto", "fiducial", "real"] = "auto"
 
 
 class IslandConfig(BaseModel):
@@ -47,6 +51,8 @@ class IslandConfig(BaseModel):
 
 
 class WhirlpoolConfig(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     cx: float = 0.50
     cy: float = 0.45
     rx: float = 0.16
@@ -67,6 +73,8 @@ class ZoneConfig(BaseModel):
 
 
 class ArenaConfig(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     width_m: float = 1.80
     height_m: float = 0.90
     corner_marker_ids: list[int] = Field(default_factory=lambda: [10, 11, 12, 13])
@@ -127,6 +135,10 @@ class GameConfig(BaseModel):
     default_mode: Literal["open", "2p2ai", "3p1ai", "4p0ai"] = "2p2ai"
     duration_s: float = Field(default=100.0, gt=0)
     score_settle_s: float = 1.5
+    move_jitter_m: float = Field(default=0.006, ge=0)
+    min_push_distance_m: float = Field(default=0.025, ge=0)
+    require_full_containment: bool = True
+    require_origin_outside_zone: bool = True
     spawn_40s_at_elapsed: float = 40.0
     spawn_70s_at_elapsed: float = 70.0
     min_trash_for_70s_refill: int = 3
@@ -247,4 +259,24 @@ def load_config(path: str | Path | None = None) -> AppConfig:
     if map_path := raw.pop("map_file", None):
         source = json.loads((cfg_path.parent / map_path).read_text(encoding="utf-8"))
         raw = apply_print_map(raw, source)
+    if survey_path := raw.pop("field_survey_file", None):
+        survey_file = Path(survey_path)
+        if not survey_file.is_absolute():
+            survey_file = cfg_path.parent / survey_file
+        survey = json.loads(survey_file.read_text(encoding="utf-8"))
+        raw.setdefault("camera", {}).update(survey.get("camera", {}))
+        raw.setdefault("arena", {}).update(survey.get("arena", {}))
+        for car, marker in (survey.get("markers") or {}).items():
+            if car in raw.get("cars", {}):
+                raw["cars"][car]["marker_id"] = marker
+        for name, rect_m in (survey.get("zone_rects_m") or {}).items():
+            x0, y0, x1, y1 = rect_m
+            if x0 >= x1 or y0 >= y1:
+                raise ValueError(f"Invalid surveyed zone {name}")
+            raw["arena"]["zones"][name]["polygon"] = [
+                (x0, y0),
+                (x1, y0),
+                (x1, y1),
+                (x0, y1),
+            ]
     return AppConfig.model_validate(raw)

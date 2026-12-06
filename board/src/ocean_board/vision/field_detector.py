@@ -19,6 +19,7 @@ class TrashItem:
     area_px: float
     zone: str | None = None
     potential_points: int = 0
+    footprint: tuple[tuple[float, float], ...] = ()
 
 
 class FieldDetector:
@@ -41,8 +42,11 @@ class FieldDetector:
         self._pixel_to_world = pixel_to_world
         wp = config.arena.whirlpool
         angles = np.linspace(0, 2 * math.pi, 1024, endpoint=False)
+        sin = np.sin(angles)
+        lower_ry = getattr(wp, "lower_ry", None)
+        vertical_radius = np.where(sin < 0, lower_ry or wp.ry, wp.ry)
         self.whirlpool_polygon = np.column_stack(
-            (wp.cx + wp.rx * np.cos(angles), wp.cy + wp.ry * np.sin(angles))
+            (wp.cx + wp.rx * np.cos(angles), wp.cy + vertical_radius * sin)
         ).astype(np.float32)
 
     @staticmethod
@@ -59,6 +63,20 @@ class FieldDetector:
                 self._contains(zones[e].rect, x, y) for e in zone.exclude
             ):
                 return name
+        return None
+
+    def locate_footprint_zone(
+        self,
+        footprint: tuple[tuple[float, float], ...] | list[tuple[float, float]],
+        cx: float,
+        cy: float,
+    ) -> str | None:
+        """Require 100% of a trash item's world-projected contour to lie inside one zone."""
+        center_zone = self.locate_zone(cx, cy)
+        if center_zone is None or not self._config.game.require_full_containment or not footprint:
+            return center_zone
+        if all(self.locate_zone(vx, vy) == center_zone for vx, vy in footprint):
+            return center_zone
         return None
 
     def zone_score(self, trash_type: str, zone_name: str | None) -> int:
@@ -152,43 +170,156 @@ class FieldDetector:
                 return x, y
         raise ValueError("No clear calibrated arm drop point")
 
-    def detect_trash(self, frame_bgr: np.ndarray) -> list[TrashItem]:
+    def _pixel_pt_to_world(self, px: float, py: float, img_w: int, img_h: int) -> tuple[float, float]:
+        if self._pixel_to_world:
+            return self._pixel_to_world(px, py, img_w, img_h)
+        return (
+            px / img_w * self._config.arena.width_m,
+            (1 - py / img_h) * self._config.arena.height_m,
+        )
+
+    def _build_item(
+        self,
+        trash_type: str,
+        contour: np.ndarray,
+        area: float,
+        img_w: int,
+        img_h: int,
+    ) -> TrashItem | None:
+        m = cv2.moments(contour)
+        if m["m00"] <= 1e-5:
+            return None
+        px, py = m["m10"] / m["m00"], m["m01"] / m["m00"]
+        wx, wy = self._pixel_pt_to_world(px, py, img_w, img_h)
+        if self.point_in_solid(wx, wy) or self.point_in_danger(wx, wy):
+            return None
+        hull = cv2.convexHull(contour).reshape(-1, 2)
+        footprint = tuple(
+            self._pixel_pt_to_world(float(pt[0]), float(pt[1]), img_w, img_h)
+            for pt in hull
+        )
+        zone = self.locate_footprint_zone(footprint, wx, wy)
+        return TrashItem(
+            trash_type,
+            wx,
+            wy,
+            float(area),
+            zone,
+            self.zone_score(trash_type, zone),
+            footprint=footprint,
+        )
+
+    def _use_fiducial_profile(self, frame_bgr: np.ndarray) -> bool:
+        profile = self._config.camera.detector_profile
+        if profile == "fiducial":
+            return True
+        if profile == "real":
+            return False
+        if self._config.camera.backend == "mock":
+            return True
+        gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
+        return float(np.median(gray)) < 15.0
+
+    def detect_trash(
+        self,
+        frame_bgr: np.ndarray,
+        excluded_polys: list[np.ndarray] | None = None,
+    ) -> list[TrashItem]:
         img_h, img_w = frame_bgr.shape[:2]
         hsv = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2HSV)
-        items = []
-        for trash_type, (low, high) in self.DEFAULT_HSV_RANGES.items():
-            mask = cv2.inRange(
-                hsv, np.array(low, dtype=np.uint8), np.array(high, dtype=np.uint8)
-            )
-            contours, _ = cv2.findContours(
-                mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
-            )
-            for cnt in contours:
-                area = cv2.contourArea(cnt)
-                if area < 140 or area > 40000:
-                    continue
-                m = cv2.moments(cnt)
-                if m["m00"] <= 1e-5:
-                    continue
-                px, py = m["m10"] / m["m00"], m["m01"] / m["m00"]
-                if self._pixel_to_world:
-                    wx, wy = self._pixel_to_world(px, py, img_w, img_h)
-                else:
-                    wx, wy = (
-                        px / img_w * self._config.arena.width_m,
-                        (1 - py / img_h) * self._config.arena.height_m,
-                    )
-                if self.point_in_solid(wx, wy) or self.point_in_danger(wx, wy):
-                    continue
-                zone = self.locate_zone(wx, wy)
-                items.append(
-                    TrashItem(
-                        trash_type,
-                        wx,
-                        wy,
-                        float(area),
-                        zone,
-                        self.zone_score(trash_type, zone),
-                    )
+
+        if self._use_fiducial_profile(frame_bgr):
+            items: list[TrashItem] = []
+            for trash_type, (low, high) in self.DEFAULT_HSV_RANGES.items():
+                mask = cv2.inRange(
+                    hsv, np.array(low, dtype=np.uint8), np.array(high, dtype=np.uint8)
                 )
+                contours, _ = cv2.findContours(
+                    mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+                )
+                for cnt in contours:
+                    area = cv2.contourArea(cnt)
+                    if area < 140 or area > 40000:
+                        continue
+                    item = self._build_item(trash_type, cnt, area, img_w, img_h)
+                    if item is not None:
+                        items.append(item)
+            return items
+
+        return self._detect_real_props(hsv, img_w, img_h, excluded_polys)
+
+    def _detect_real_props(
+        self,
+        hsv: np.ndarray,
+        img_w: int,
+        img_h: int,
+        excluded_polys: list[np.ndarray] | None = None,
+    ) -> list[TrashItem]:
+        """Detect real physical foam blocks, bottle caps, and fishing-net balls."""
+        items: list[TrashItem] = []
+        valid_mask = np.full((img_h, img_w), 255, dtype=np.uint8)
+        if excluded_polys:
+            for poly in excluded_polys:
+                if len(poly) >= 3:
+                    cv2.fillPoly(valid_mask, [poly.astype(np.int32)], 0)
+
+        k3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+        k5 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+
+        # 1. Yellow-green fishing-net balls; A_top mat (>10k px) is excluded by area <= 3200.
+        yg_raw = cv2.inRange(hsv, np.array([22, 60, 100], np.uint8), np.array([45, 185, 230], np.uint8))
+        yg_mask = cv2.bitwise_and(yg_raw, valid_mask)
+        yg_mask = cv2.morphologyEx(yg_mask, cv2.MORPH_OPEN, k3)
+        yg_mask = cv2.morphologyEx(yg_mask, cv2.MORPH_CLOSE, k3)
+        yg_contours, _ = cv2.findContours(yg_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        yg_claimed = np.zeros((img_h, img_w), dtype=np.uint8)
+        for cnt in yg_contours:
+            area = cv2.contourArea(cnt)
+            if not (200 <= area <= 3200):
+                continue
+            hull_area = cv2.contourArea(cv2.convexHull(cnt))
+            if hull_area <= 1e-5 or (area / hull_area) < 0.72:
+                continue
+            cv2.drawContours(yg_claimed, [cnt], -1, 255, -1)
+            item = self._build_item("fishing_net", cnt, area, img_w, img_h)
+            if item is not None:
+                items.append(item)
+
+        # 2. Bright white foam blocks vs white+green-logo bottle caps.
+        white_raw = cv2.inRange(hsv, np.array([0, 0, 190], np.uint8), np.array([179, 85, 255], np.uint8))
+        cap_green_raw = cv2.inRange(hsv, np.array([36, 45, 80], np.uint8), np.array([95, 255, 255], np.uint8))
+        cap_green = cv2.bitwise_and(cap_green_raw, cv2.bitwise_not(yg_claimed))
+
+        merged = cv2.bitwise_and(cv2.bitwise_or(white_raw, cap_green), valid_mask)
+        merged = cv2.morphologyEx(merged, cv2.MORPH_CLOSE, k5)
+        merged = cv2.morphologyEx(merged, cv2.MORPH_OPEN, k3)
+        wc_contours, _ = cv2.findContours(merged, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        for cnt in wc_contours:
+            area = cv2.contourArea(cnt)
+            if not (180 <= area <= 3800):
+                continue
+            hull_area = cv2.contourArea(cv2.convexHull(cnt))
+            if hull_area <= 1e-5:
+                continue
+            solidity = area / hull_area
+            if solidity < 0.75:
+                continue
+            x, y, w, h = cv2.boundingRect(cnt)
+            roi_mask = np.zeros((h, w), dtype=np.uint8)
+            cv2.drawContours(roi_mask, [cnt - [x, y]], -1, 255, -1)
+            roi_nonzero = roi_mask > 0
+            g_px = int(np.sum(roi_nonzero & (cap_green[y : y + h, x : x + w] > 0)))
+            w_px = int(np.sum(roi_nonzero & (white_raw[y : y + h, x : x + w] > 0)))
+            g_ratio = g_px / area
+            w_ratio = w_px / area
+            if g_px >= 10 and 0.008 <= g_ratio <= 0.40 and w_ratio >= 0.38 and area <= 1450:
+                kind = "bottle_cap"
+            elif area >= 480 and solidity >= 0.80 and w_ratio >= 0.65 and g_px < 10:
+                kind = "foam"
+            else:
+                continue
+            item = self._build_item(kind, cnt, area, img_w, img_h)
+            if item is not None:
+                items.append(item)
+
         return items

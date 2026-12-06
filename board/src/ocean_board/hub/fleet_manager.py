@@ -57,6 +57,7 @@ class CarSlot:
     foam_count: int = 0
     fishing_net_count: int = 0
     bottle_cap_count: int = 0
+    recycle_awards: list[dict[str, Any]] = field(default_factory=list)
     penalty_state: PenaltyState = "NORMAL"
     penalty_until_ts: float = 0.0
     danger_enter_ts: float | None = None
@@ -113,6 +114,7 @@ class FleetManager:
             slot.foam_count = 0
             slot.fishing_net_count = 0
             slot.bottle_cap_count = 0
+            slot.recycle_awards.clear()
             slot.penalty_state = "NORMAL"
             slot.penalty_until_ts = 0.0
             slot.danger_enter_ts = None
@@ -418,6 +420,7 @@ class FleetManager:
                 "foam_count": slot.foam_count,
                 "fishing_net_count": slot.fishing_net_count,
                 "bottle_cap_count": slot.bottle_cap_count,
+                "recycle_awards": list(slot.recycle_awards),
                 "claimed_by": slot.claimed_by,
                 "pose": slot.pose.model_dump(),
             }
