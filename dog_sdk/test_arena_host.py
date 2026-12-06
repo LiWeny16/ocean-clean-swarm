@@ -11,7 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from arena_host import ArenaHost, Priority, SpeechClock
+from arena_host import ArenaHost, Priority, SpeechClock, _matches_playback
 from arena_presenter import AWAKE, AWAKE_EN, Cue, WakeWord, match_cues, speakable_segments
 from arena_tools import TOOLS, checked_args, select_tools
 from model_commentary import ToolCall
@@ -114,6 +114,7 @@ def test_host():
     host._latched = False
     host._inhibited = False
     host._clock = None
+    host._playback_requested_at = 0.0
     host._wake = WakeWord()
     host._counter = itertools.count()
     host._jobs = queue.PriorityQueue()
@@ -163,6 +164,10 @@ class HostControlTests(unittest.TestCase):
         self.assertFalse(cancel.is_set())
         host._hear_partial("等一下")
         self.assertTrue(cancel.is_set())
+
+    def test_playback_echo_can_contain_recognition_errors(self):
+        self.assertTrue(_matches_playback("还没有开始比赛", "比赛还没有开始，裁判等船长就位".replace("，", "")))
+        self.assertFalse(_matches_playback("你现在能帮我看看", "比赛还没有开始裁判等船长就位"))
 
     def test_estop_persists_and_invalidates_pending_work(self):
         host = test_host()

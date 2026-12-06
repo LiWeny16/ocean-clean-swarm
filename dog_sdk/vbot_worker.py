@@ -117,18 +117,33 @@ class VbotRosBridge(Node):
             self.posture_cli.call_async(req)
 
     def interrupt_host_output(self) -> None:
+        nonce = time.monotonic_ns()
         if self.speak_cli.service_is_ready():
             req = SetSpeak.Request()
             req.target_state = 0
             req.mode = req.HUMAN_VOICE
-            req.req_id = "ocean-stop-speech"
-            self.speak_cli.call_async(req)
+            req.req_id = f"ocean-stop-speech-{nonce}"
+            future = self.speak_cli.call_async(req)
+            future.add_done_callback(self._on_speech_stopped)
         if self.head_cli.service_is_ready():
             req = HeadAction.Request()
             req.target_state = 0
             req.mode = req.ANGLE_CONTROL
-            req.req_id = "ocean-stop-head"
+            req.req_id = f"ocean-stop-head-{nonce}"
             self.head_cli.call_async(req)
+
+    @staticmethod
+    def _on_speech_stopped(future) -> None:
+        if not future.cancelled():
+            try:
+                result = future.result()
+            except Exception as exc:
+                logger.warning("Arena speech stop unavailable (%s)", type(exc).__name__)
+            else:
+                if result.success:
+                    logger.info("Arena speech stop confirmed by Vbot")
+                else:
+                    logger.warning("Arena speech stop rejected by Vbot (%s)", result.error_code)
 
     def stop_host_outputs(self) -> None:
         self.host_turn(0)

@@ -13,6 +13,7 @@ import urllib.request
 from collections import deque
 from collections.abc import Iterable, Iterator
 from contextlib import closing
+from difflib import SequenceMatcher
 from enum import IntEnum
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -123,6 +124,25 @@ def _result(future, timeout: float, cancel: threading.Event):
     return None
 
 
+def _matches_playback(text: str, spoken: str) -> bool:
+    if text in spoken:
+        return True
+    if min(len(text), len(spoken)) < 5:
+        return False
+    matcher = SequenceMatcher(None, text, spoken, autojunk=False)
+    anchor = matcher.find_longest_match()
+    if anchor.size < 2:
+        return False
+    offset = anchor.b - anchor.a
+    starts = range(max(0, offset - 2), min(len(spoken), max(0, offset) + 3))
+    for start in starts:
+        for extra in (-2, 0, 2):
+            matcher.set_seq2(spoken[start:start + len(text) + extra])
+            if matcher.ratio() >= .76:
+                return True
+    return False
+
+
 class ArenaHost:
     def __init__(self, bridge, model, hub_url: str) -> None:
         from aorta_msgs.msg import AsrResult, VoiceEvent
@@ -158,6 +178,7 @@ class ArenaHost:
         self._latched = LATCH.is_file()
         self._inhibited = self._latched
         self._clock: SpeechClock | None = None
+        self._playback_requested_at = 0.0
         self._turn: tuple[Priority, threading.Event] | None = None
         self._audience_revision = 0
         self._gaze_revision = 0
@@ -355,8 +376,17 @@ class ArenaHost:
 
     def _is_echo(self, key: str, now: float) -> bool:
         key = key.replace("heysirie", "heysiri").replace("heisiri", "heysiri")
-        return any(now - at < (10 if self._clock else 3) and len(key) >= 2 and key in spoken
-                   for spoken, at in self._spoken)
+        if self._clock and len(key) >= 2 and _matches_playback(key, self._clock.text):
+            return True
+        return len(key) >= 2 and any(now - at < 3 and _matches_playback(key, spoken)
+                                     for spoken, at in self._spoken)
+
+    def _conversation_candidate(self, key: str, now: float, *, final: bool) -> bool:
+        if self._clock is None:
+            return True
+        if now - self._playback_requested_at < .48:
+            return False
+        return len(key) >= (4 if final else 6)
 
     def _hear_partial(self, text: str) -> None:
         key = speech_key(text)
@@ -380,7 +410,7 @@ class ArenaHost:
                     self._wake.open(now)
                 self._interrupt()
                 return
-            if self._wake.active(now) and (len(key) >= 3 or key == "停" or command):
+            if self._wake.active(now) and (command or key == "停" or self._conversation_candidate(key, now, final=False)):
                 self._interrupt()
 
     def _hear(self, text: str) -> None:
@@ -393,13 +423,16 @@ class ArenaHost:
                 return
             if self._is_echo(key, now):
                 return
-            if self._follow and self._follow.active and immediate_command(text) == "follow_stop":
+            command = immediate_command(text)
+            if self._follow and self._follow.active and command == "follow_stop":
                 self._interrupt()
                 self._audience_revision += 1
                 self._cancel_follow(english(text))
                 self._heard = key, now
                 return
             wake = wakes_host(text)
+            if not (wake or command or self._conversation_candidate(key, now, final=True)):
+                return
             continuing = self._wake.active(now)
             request = self._wake.accept(text, now)
             if request is None:
@@ -883,7 +916,10 @@ class ArenaHost:
             self._clock = clock
             if self._turn and self._turn[0] == Priority.AUDIENCE:
                 self._wake.reply_finished(time.monotonic())
-            self._spoken.append((speech_key(cue.text), time.monotonic()))
+            if self._input:
+                self._input.discard()
+            self._playback_requested_at = time.monotonic()
+            self._spoken.append((clock.text, self._playback_requested_at))
             future = self.bridge.speak(cue.text, req_id)
         try:
             replied = _result(future, .65, cancel) if future else None
@@ -908,6 +944,8 @@ class ArenaHost:
             with self._guard:
                 if self._clock is clock:
                     self._clock = None
+                if clock.started.is_set():
+                    self._spoken.append((clock.text, time.monotonic()))
 
     def _motion(self, cue: Cue, req_id: str, cancel: threading.Event) -> None:
         if self._follow and self._follow.active:
