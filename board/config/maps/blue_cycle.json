@@ -104,17 +104,24 @@
     "collision": "rectangle",
     "render": false,
     "swept_motion_envelope_cm": null,
-    "center_marker": {
+    "cable_hole": {
       "render": true,
-      "style": "x",
-      "span_cm": 0.6,
+      "center_cm": [
+        105.0,
+        42
+      ],
+      "radius_cm": 1,
+      "offset_reference": "base_right_edge_to_circle_center",
+      "right_edge_offset_cm": 5.5,
+      "line_reference": "nominal_radius_at_stroke_center",
       "stroke_cm": 0.05,
       "rgba": [
-        19,
-        55,
-        77,
+        255,
+        255,
+        255,
         255
-      ]
+      ],
+      "purpose": "cable_cutting_guide"
     }
   },
   "whirlpool": {

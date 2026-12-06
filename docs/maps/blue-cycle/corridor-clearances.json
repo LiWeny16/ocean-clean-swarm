@@ -1,9 +1,9 @@
 {
   "status": "PASS_WITH_NOTES",
-  "config_sha256": "e5d6858ae595cad050fd04d3d22bd7f766c9505982d4b5b5281ecf06b7d851c1",
-  "baseline": "references/map_config_before_arm_marker.json",
+  "config_sha256": "d0ed7b6db9b480594f094f0fa828c9f0489f50717e6efa4a9b3c7ad2ea414b41",
+  "baseline": "references/map_config_before_cable_hole.json",
   "units": "cm",
-  "measurement": "Axis-aligned distances/projections from the immediately preceding aligned-bars layout. Scoring-zone gaps are not solid corridors.",
+  "measurement": "Axis-aligned distances/projections from the preceding centre-marker layout. Scoring-zone gaps are not solid corridors.",
   "clearances": [
     {
       "id": "whirlpool_to_arm_horizontal",
@@ -44,9 +44,9 @@
     {
       "id": "rdk_to_bottom_boundary",
       "label": "RDK 岛 → 下浮标线（不通车）",
-      "before_cm": 3.0,
+      "before_cm": 2.5,
       "after_cm": 2.5,
-      "change_cm": -0.5,
+      "change_cm": 0.0,
       "actual_raster_cm": 2.5,
       "raster_error_cm": 0.0
     },
@@ -62,9 +62,9 @@
     {
       "id": "between_recycling_zones",
       "label": "上方 A → 下方 A（色区间隔）",
-      "before_cm": 13.0,
+      "before_cm": 4.0,
       "after_cm": 4.0,
-      "change_cm": -9.0,
+      "change_cm": 0.0,
       "actual_raster_cm": 4.0,
       "raster_error_cm": 0.0
     },
@@ -80,9 +80,9 @@
     {
       "id": "arm_to_rdk_vertical_projection",
       "label": "机械臂 → RDK 岛（垂直投影）",
-      "before_cm": 16.5,
+      "before_cm": 17.0,
       "after_cm": 17.0,
-      "change_cm": 0.5,
+      "change_cm": 0.0,
       "actual_raster_cm": 17.0,
       "raster_error_cm": 0.0
     },
@@ -98,9 +98,9 @@
     {
       "id": "green_to_bottom_boundary",
       "label": "绿色 A → 下浮标线",
-      "before_cm": 25.0,
+      "before_cm": 26.0,
       "after_cm": 26.0,
-      "change_cm": 1.0,
+      "change_cm": 0.0,
       "actual_raster_cm": 26.0,
       "raster_error_cm": 0.0
     },
@@ -125,9 +125,9 @@
     {
       "id": "red_to_bottom_boundary",
       "label": "红色 C → 下浮标线",
-      "before_cm": 3.0,
+      "before_cm": 4.0,
       "after_cm": 4.0,
-      "change_cm": 1.0,
+      "change_cm": 0.0,
       "actual_raster_cm": 4.0,
       "raster_error_cm": 0.0
     },
