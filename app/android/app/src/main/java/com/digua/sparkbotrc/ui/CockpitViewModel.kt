@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -102,6 +104,9 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     private var pendingThrottleJob: Job? = null
     private var joystickKeepaliveJob: Job? = null
     private var spinHoldJob: Job? = null
+    private var motionEpoch = 0L
+
+    @Volatile private var appResumed = true
 
     @Volatile
     private var lastLightSelectAtMs = 0L
@@ -137,8 +142,12 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         }
 
         viewModelScope.launch {
-            boardedCarId.collect { carId ->
-                if (carId == null && settings.value.hubMode) emergencyStop()
+            combine(hubConnected, boundCarOnline, boardedCarId, arenaCars, matchState) { connected, online, id, cars, state ->
+                val car = cars[id]
+                connected && online && id != null && state == "running" &&
+                    car?.online == true && !car.locked && car.penaltyState != "PENALTY"
+            }.distinctUntilChanged().collect { allowed ->
+                if (!allowed && settings.value.hubMode) stopPlayerMotion()
             }
         }
 
@@ -182,6 +191,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                     )
                     wsServer.sendSpeed(_selectedSpeedGear.value)
                 }
+                if (!connected && !settings.value.hubMode) stopPlayerMotion()
                 wasConnected = connected
             }
         }
@@ -203,16 +213,17 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun returnToDock() {
-        emergencyStop()
+        stopPlayerMotion()
         _previewCarId.value = null
         if (settings.value.hubMode) hubClient.unbindCar()
     }
 
     fun onAppStopped() {
+        appResumed = false
         if (settings.value.hubMode && (boardedCarId.value != null || boardingCarId.value != null)) {
             returnToDock()
         } else {
-            emergencyStop()
+            stopPlayerMotion()
         }
     }
 
@@ -224,10 +235,24 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun onAppResumed() {
+        appResumed = true
         val cfg = settings.value
         if (cfg.hubMode && !hubConnected.value) {
             hubClient.reconnectNow()
         }
+    }
+
+    fun onAppPaused() {
+        appResumed = false
+        stopPlayerMotion()
+    }
+
+    private fun canDrive(): Boolean {
+        if (!appResumed) return false
+        if (!settings.value.hubMode) return clientConnected.value
+        val car = arenaCars.value[boardedCarId.value] ?: return false
+        return hubConnected.value && boundCarOnline.value && matchState.value == "running" &&
+            car.online && !car.locked && car.penaltyState != "PENALTY"
     }
 
     fun updateHubSettings(hubMode: Boolean, hubHost: String, hubPort: Int, selectedCarId: String) {
@@ -284,6 +309,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun updateJoystick(x: Float, y: Float) {
+        if (!canDrive()) { stopPlayerMotion(); return }
         val safeX = if (x.isFinite()) x.coerceIn(-1f, 1f) else 0f
         val safeY = if (y.isFinite()) y.coerceIn(-1f, 1f) else 0f
         synchronized(moveLock) {
@@ -296,6 +322,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun updateThrottle(y: Float) {
+        if (!canDrive()) { stopPlayerMotion(); return }
         val safeY = if (y.isFinite()) y.coerceIn(-1f, 1f) else 0f
         val combinedX: Float
         synchronized(moveLock) {
@@ -308,6 +335,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun updateSteer(x: Float) {
+        if (!canDrive()) { stopPlayerMotion(); return }
         val safeX = if (x.isFinite()) x.coerceIn(-1f, 1f) else 0f
         val combinedY: Float
         synchronized(moveLock) {
@@ -316,13 +344,15 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             _joystickXY.value = safeX to combinedY
         }
         if (_spinDirection.value != 0) return
-        dispatchThrottledMove(safeX, combinedY)
+        // A released steering axis must not wait behind the movement rate limiter.
+        dispatchThrottledMove(safeX, combinedY, immediate = safeX == 0f)
     }
 
     /**
      * Hold-to-spin direction: -1 = spin left, +1 = spin right, 0 = released.
      */
     fun setSpinHold(direction: Int) {
+        if (!canDrive()) { stopPlayerMotion(); return }
         val normalized = direction.coerceIn(-1, 1)
         synchronized(moveLock) {
             if (_spinDirection.value == normalized) return
@@ -357,7 +387,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun dispatchThrottledMove(x: Float, y: Float) {
+    private fun dispatchThrottledMove(x: Float, y: Float, immediate: Boolean = false) {
         synchronized(moveLock) {
             if (x == 0f && y == 0f) {
                 pendingThrottleJob?.cancel()
@@ -374,6 +404,14 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             }
 
             ensureJoystickKeepaliveLocked()
+
+            if (immediate) {
+                pendingThrottleJob?.cancel()
+                pendingThrottleJob = null
+                moveSeq.incrementAndGet()
+                dispatchImmediateMoveLocked(x, y, forceVector = true)
+                return
+            }
 
             val now = System.currentTimeMillis()
             val elapsed = now - lastMoveSentMs
@@ -417,12 +455,18 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun dispatchImmediateMoveLocked(x: Float, y: Float) {
+    private fun dispatchImmediateMoveLocked(x: Float, y: Float, forceVector: Boolean = false) {
         lastMoveSentMs = System.currentTimeMillis()
         lastSentVector = x to y
+        val queuedEpoch = motionEpoch
         viewModelScope.launch(wsTxDispatcher) {
             val (latestX, latestY) = synchronized(moveLock) {
-                if (_spinDirection.value != 0) _spinDirection.value.toFloat() to 0f else _joystickXY.value
+                when {
+                    queuedEpoch != motionEpoch || !canDrive() || (x == 0f && y == 0f) -> 0f to 0f
+                    forceVector -> x to y
+                    _spinDirection.value != 0 -> _spinDirection.value.toFloat() to 0f
+                    else -> _joystickXY.value
+                }
             }
             if (settings.value.hubMode) {
                 hubClient.sendMove(latestX, latestY)
@@ -432,20 +476,28 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun emergencyStop() {
+    /** Normal player release/navigation stop: no admin command and no debug snackbar. */
+    fun stopPlayerMotion() {
         synchronized(moveLock) {
+            // Even already-queued partial-axis frames must not revive movement after a stop.
+            motionEpoch++
             spinHoldJob?.cancel()
             spinHoldJob = null
             pendingThrottleJob?.cancel()
             pendingThrottleJob = null
             joystickKeepaliveJob?.cancel()
             joystickKeepaliveJob = null
+            moveSeq.incrementAndGet()
             _spinDirection.value = 0
             throttleY = 0f
             steerX = 0f
             _joystickXY.value = 0f to 0f
             dispatchImmediateMoveLocked(0f, 0f)
         }
+    }
+
+    fun emergencyStop() {
+        stopPlayerMotion()
         if (settings.value.hubMode) {
             viewModelScope.launch(wsTxDispatcher) { hubClient.sendEstop() }
         }

@@ -101,11 +101,12 @@ fun CockpitScreen(
     onEmergencyStop: () -> Unit,
     onRetryServer: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenAdmin: () -> Unit = {}
+    onOpenAdmin: () -> Unit = {},
+    onStopPlayerMotion: () -> Unit
 ) {
     if (hubMode) {
         PlayerCockpitScreen(selectedCarId, matchState, matchRemainingS, arenaCars[selectedCarId],
-            hubConnected && clientConnected, joystickXY, onThrottleChanged, onSteerChanged,
+            hubConnected && clientConnected, joystickXY, onThrottleChanged, onSteerChanged, onStopPlayerMotion,
             onBackToDock, onOpenSettings, onOpenAdmin)
         return
     }

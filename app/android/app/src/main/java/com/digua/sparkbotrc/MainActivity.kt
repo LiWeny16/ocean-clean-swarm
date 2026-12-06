@@ -84,7 +84,7 @@ class MainActivity : ComponentActivity() {
                         } else if (event == Lifecycle.Event.ON_STOP) {
                             vm.onAppStopped()
                         } else if (event == Lifecycle.Event.ON_PAUSE) {
-                            vm.emergencyStop()
+                            vm.onAppPaused()
                         }
                     }
                     lifecycleOwner.lifecycle.addObserver(observer)
@@ -166,12 +166,14 @@ class MainActivity : ComponentActivity() {
                             onDogReactClick = { ev -> vm.triggerDogReact(ev) },
                             onDanceClick = vm::triggerDance,
                             onEmergencyStop = vm::emergencyStop,
+                            onStopPlayerMotion = vm::stopPlayerMotion,
                             onOpenAdmin = {
-                                vm.emergencyStop()
+                                vm.stopPlayerMotion()
                                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://${settings.hubHost}:8080/admin")))
                             },
                             onRetryServer = vm::retryServer,
                             onOpenSettings = {
+                                vm.stopPlayerMotion()
                                 vm.refreshLocalIps()
                                 showSettings = true
                             }
