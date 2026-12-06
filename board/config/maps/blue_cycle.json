@@ -94,8 +94,8 @@
   ],
   "robot_arm": {
     "center_cm": [
-      91,
-      42
+      90,
+      45
     ],
     "size_cm": [
       17,
@@ -107,8 +107,8 @@
     "cable_hole": {
       "render": true,
       "center_cm": [
-        105.0,
-        42
+        104,
+        45
       ],
       "radius_cm": 1,
       "offset_reference": "base_right_edge_to_circle_center",
@@ -128,7 +128,7 @@
     "shape": "ellipse",
     "center_cm": [
       50,
-      41
+      45
     ],
     "size_cm": [
       32,
@@ -160,7 +160,7 @@
       "id": "upper_a",
       "center_cm": [
         154,
-        26
+        25.25
       ],
       "size_cm": [
         40,
@@ -174,7 +174,7 @@
       "id": "lower_a",
       "center_cm": [
         154,
-        53
+        52.25
       ],
       "size_cm": [
         40,
@@ -188,7 +188,7 @@
       "id": "lower_b",
       "center_cm": [
         154,
-        66
+        65.25
       ],
       "size_cm": [
         40,
@@ -202,7 +202,7 @@
       "id": "lower_c",
       "center_cm": [
         154,
-        77
+        76.25
       ],
       "size_cm": [
         40,
@@ -253,7 +253,8 @@
     "bleed_mm": 0,
     "island_material": "sand",
     "zone_corner_radius_cm": 2.2,
-    "layer_support": "All visible pixels clipped to configured geometric bounding boxes; ellipse alpha clipped to ellipse. Inclusive pixel samples represent half-open bboxes."
+    "layer_support": "All visible pixels clipped to configured geometric bounding boxes; ellipse alpha clipped to ellipse. Inclusive pixel samples represent half-open bboxes.",
+    "zone_buoy_visual_gap_cm": 2.3
   },
   "map_center_marker": {
     "render": true,

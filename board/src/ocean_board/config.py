@@ -43,7 +43,7 @@ class IslandConfig(BaseModel):
 
 class WhirlpoolConfig(BaseModel):
     cx: float = 0.50
-    cy: float = 0.49
+    cy: float = 0.45
     rx: float = 0.16
     ry: float = 0.07
 
@@ -70,7 +70,7 @@ class ArenaConfig(BaseModel):
     buoy_y_max: float = 0.85
     islands: list[IslandConfig] = Field(default_factory=list)
     whirlpool: WhirlpoolConfig = Field(default_factory=WhirlpoolConfig)
-    arm_zone_rect: tuple[float, float, float, float] = (0.825, 0.395, 0.995, 0.565)
+    arm_zone_rect: tuple[float, float, float, float] = (0.815, 0.365, 0.985, 0.535)
     zones: dict[str, ZoneConfig] = Field(default_factory=dict)
 
 

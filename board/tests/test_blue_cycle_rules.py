@@ -44,7 +44,7 @@ def test_print_map_conversion(cfg):
     ]
     assert cfg.penalty.car_size_m == 0.08
     assert cfg.arena.harbor_rect == (0.03, 0.17, 0.17, 0.73)
-    assert cfg.arena.arm_zone_rect == (0.825, 0.395, 0.995, 0.565)
+    assert cfg.arena.arm_zone_rect == (0.815, 0.365, 0.985, 0.535)
     assert [i.rect for i in cfg.arena.islands] == [
         (0.3225, 0.1825, 0.4375, 0.2975),
         (1.075, 0.695, 1.145, 0.765),
@@ -57,43 +57,43 @@ def test_print_map_conversion(cfg):
         7,
         15,
     ]
-    assert cfg.arena.whirlpool.model_dump() == dict(cx=0.5, cy=0.49, rx=0.16, ry=0.07)
+    assert cfg.arena.whirlpool.model_dump() == dict(cx=0.5, cy=0.45, rx=0.16, ry=0.07)
     assert (cfg.arena.buoy_y_min, cfg.arena.buoy_y_max) == (0.05, 0.85)
     assert [z.rect for z in cfg.arena.zones.values()] == [
-        (1.34, 0.47, 1.74, 0.81),
-        (1.34, 0.31, 1.74, 0.43),
-        (1.34, 0.19, 1.74, 0.29),
-        (1.34, 0.09, 1.74, 0.17),
+        (1.34, 0.4775, 1.74, 0.8175),
+        (1.34, 0.3175, 1.74, 0.4375),
+        (1.34, 0.1975, 1.74, 0.2975),
+        (1.34, 0.0975, 1.74, 0.1775),
     ]
 
 
 @pytest.mark.parametrize(
     "x,y,zone",
     [
-        (1.54, 0.64, "A_top"),
-        (1.54, 0.37, "A_bot"),
-        (1.54, 0.24, "B_bot"),
-        (1.54, 0.13, "C_bot"),
+        (1.54, 0.6475, "A_top"),
+        (1.54, 0.3775, "A_bot"),
+        (1.54, 0.2475, "B_bot"),
+        (1.54, 0.1375, "C_bot"),
         (0.5, 0.45, None),
-        (1.34, 0.64, "A_top"),
-        (1.34, 0.37, "A_bot"),
-        (1.34, 0.24, "B_bot"),
-        (1.34, 0.13, "C_bot"),
-        (1.54, 0.81, "A_top"),
-        (1.54, 0.47, None),
-        (1.54, 0.43, "A_bot"),
-        (1.54, 0.31, None),
-        (1.54, 0.29, "B_bot"),
-        (1.54, 0.19, None),
-        (1.54, 0.17, "C_bot"),
-        (1.54, 0.09, None),
-        (1.74, 0.64, None),
-        (1.74, 0.37, None),
-        (1.74, 0.24, None),
-        (1.74, 0.13, None),
-        (1.54, 0.45, None),
-        (1.54, 0.30, None),
-        (1.54, 0.18, None),
+        (1.34, 0.6475, "A_top"),
+        (1.34, 0.3775, "A_bot"),
+        (1.34, 0.2475, "B_bot"),
+        (1.34, 0.1375, "C_bot"),
+        (1.54, 0.8175, "A_top"),
+        (1.54, 0.4775, None),
+        (1.54, 0.4375, "A_bot"),
+        (1.54, 0.3175, None),
+        (1.54, 0.2975, "B_bot"),
+        (1.54, 0.1975, None),
+        (1.54, 0.1775, "C_bot"),
+        (1.54, 0.0975, None),
+        (1.74, 0.6475, None),
+        (1.74, 0.3775, None),
+        (1.74, 0.2475, None),
+        (1.74, 0.1375, None),
+        (1.54, 0.4575, None),
+        (1.54, 0.3075, None),
+        (1.54, 0.1875, None),
     ],
 )
 def test_exclusive_zones_and_edges(cfg, x, y, zone):
@@ -124,7 +124,7 @@ def test_rotated_area_threshold(cfg):
         d.danger_overlap_ratio(0.9, 0.833) < 0.30 < d.danger_overlap_ratio(0.9, 0.835)
     )
     assert d.danger_overlap_ratio(0.9, 0.85, yaw_deg=45) == pytest.approx(0.5, abs=2e-6)
-    assert d.danger_overlap_ratio(0.5, 0.49) > 0.99
+    assert d.danger_overlap_ratio(0.5, 0.45) > 0.99
     assert d.danger_overlap_ratio(0.9, 0.75) == 0
     assert d.danger_overlap_ratio(0.9, 0.066) == pytest.approx(0.30, abs=2e-6)
 
@@ -139,7 +139,7 @@ def test_planner_avoids_solid_obstacles_and_corner_cutting(cfg):
         path = p.plan_path(start, goal)
         assert path
         assert all(p.segment_clear(a, b) for a, b in zip([start] + path, path))
-    assert not p.plan_path((0.73, 0.5), (0.91, 0.48))
+    assert not p.plan_path((0.73, 0.5), (0.9, 0.45))
     assert not p.plan_path((0.73, 0.5), (0.38, 0.24))
     p.blocked = [[True] * p.cols for _ in range(p.rows)]
     assert p.plan_path((0.2, 0.2), (1.5, 0.7)) == []
@@ -148,8 +148,8 @@ def test_planner_avoids_solid_obstacles_and_corner_cutting(cfg):
 def test_safe_drop_has_no_unsafe_fallback(cfg):
     d = FieldDetector(cfg)
     cfg.arms.safe_drop_points = [
-        (0.91, 0.48),
-        (0.5, 0.49),
+        (0.9, 0.45),
+        (0.5, 0.45),
         (1.58, 0.68),
         (0.38, 0.24),
         (0.3, 0.7),
@@ -552,15 +552,20 @@ def test_separate_zones_have_no_exclusions_or_overlap(cfg):
         assert min(ax1, bx1) <= max(ax0, bx0) or min(ay1, by1) <= max(ay0, by0)
 
 
-def test_all_zones_aligned_with_symmetric_buoy_margins(cfg):
+def test_all_zones_aligned_with_symmetric_visible_buoy_margins(cfg):
     zones = [cfg.arena.zones[n].rect for n in ("A_top", "A_bot", "B_bot", "C_bot")]
     assert [r[0] for r in zones] == pytest.approx([1.34] * 4)
     assert [r[2] for r in zones] == pytest.approx([1.74] * 4)
     assert [r[2] - r[0] for r in zones] == pytest.approx([0.40] * 4)
     assert [r[3] - r[1] for r in zones] == pytest.approx([0.34, 0.12, 0.10, 0.08])
     assert [zones[i][1] - zones[i + 1][3] for i in (0, 1, 2)] == pytest.approx([0.04, 0.02, 0.02])
-    assert cfg.arena.buoy_y_max - zones[0][3] == pytest.approx(0.04)
-    assert zones[-1][1] - cfg.arena.buoy_y_min == pytest.approx(0.04)
+    assert cfg.arena.buoy_y_max - zones[0][3] == pytest.approx(0.0325)
+    assert zones[-1][1] - cfg.arena.buoy_y_min == pytest.approx(0.0475)
+    # Printed buoy artwork faces the field at Y=5.95/82.55 cm (top-left origin).
+    assert 0.8405 - zones[0][3] == pytest.approx(0.023)
+    assert zones[-1][1] - 0.0745 == pytest.approx(0.023)
+    arm = cfg.arena.arm_zone_rect
+    assert (arm[1] + arm[3]) / 2 == pytest.approx(cfg.arena.whirlpool.cy)
     rdk = next(i.rect for i in cfg.arena.islands if i.name == "island_rdk")
     assert zones[2][0] - rdk[2] == pytest.approx(0.03)
     assert rdk[1] - cfg.arena.buoy_y_min == pytest.approx(0.025)

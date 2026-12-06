@@ -1,26 +1,26 @@
 {
   "status": "PASS_WITH_NOTES",
-  "config_sha256": "7e974614323df443e97d66e235a7caa372bac38da2bc5242f6d08efa1ea03156",
-  "baseline": "references/map_config_before_cable_hole.json",
+  "config_sha256": "32194f77e9376b97d80cc1eb0b8fccf9ddd3a4e08ea4ddbf0bd57baeece70275",
+  "baseline": "references/map_config_before_visual_alignment.json",
   "units": "cm",
-  "measurement": "Axis-aligned distances/projections from the preceding centre-marker layout. Scoring-zone gaps are not solid corridors.",
+  "measurement": "Axis-aligned distances/projections from the preceding white-cross-and-hole layout. Scoring-zone gaps are not solid corridors.",
   "clearances": [
     {
       "id": "whirlpool_to_arm_horizontal",
       "label": "漩涡 → 机械臂底座（水平）",
       "before_cm": 16.5,
-      "after_cm": 16.5,
-      "change_cm": 0.0,
-      "actual_raster_cm": 16.5,
+      "after_cm": 15.5,
+      "change_cm": -1.0,
+      "actual_raster_cm": 15.5,
       "raster_error_cm": 0.0
     },
     {
       "id": "arm_to_rdk_horizontal_projection",
       "label": "机械臂 → RDK 岛（水平投影）",
       "before_cm": 16.5,
-      "after_cm": 16.5,
-      "change_cm": 0.0,
-      "actual_raster_cm": 16.5,
+      "after_cm": 17.5,
+      "change_cm": 1.0,
+      "actual_raster_cm": 17.5,
       "raster_error_cm": 0.0
     },
     {
@@ -54,9 +54,9 @@
       "id": "whirlpool_to_top_boundary",
       "label": "漩涡 → 上浮标线",
       "before_cm": 29.0,
-      "after_cm": 29.0,
-      "change_cm": 0.0,
-      "actual_raster_cm": 29.0,
+      "after_cm": 33.0,
+      "change_cm": 4.0,
+      "actual_raster_cm": 33.0,
       "raster_error_cm": 0.0
     },
     {
@@ -81,9 +81,9 @@
       "id": "arm_to_rdk_vertical_projection",
       "label": "机械臂 → RDK 岛（垂直投影）",
       "before_cm": 17.0,
-      "after_cm": 17.0,
-      "change_cm": 0.0,
-      "actual_raster_cm": 17.0,
+      "after_cm": 14.0,
+      "change_cm": -3.0,
+      "actual_raster_cm": 14.0,
       "raster_error_cm": 0.0
     },
     {
@@ -99,9 +99,9 @@
       "id": "green_to_bottom_boundary",
       "label": "绿色 A → 下浮标线",
       "before_cm": 26.0,
-      "after_cm": 26.0,
-      "change_cm": 0.0,
-      "actual_raster_cm": 26.0,
+      "after_cm": 26.75,
+      "change_cm": 0.75,
+      "actual_raster_cm": 26.75,
       "raster_error_cm": 0.0
     },
     {
@@ -126,18 +126,18 @@
       "id": "red_to_bottom_boundary",
       "label": "红色 C → 下浮标线",
       "before_cm": 4.0,
-      "after_cm": 4.0,
-      "change_cm": 0.0,
-      "actual_raster_cm": 4.0,
+      "after_cm": 4.75,
+      "change_cm": 0.75,
+      "actual_raster_cm": 4.75,
       "raster_error_cm": 0.0
     },
     {
       "id": "upper_a_to_top_boundary",
       "label": "上方 A → 上浮标线",
       "before_cm": 4.0,
-      "after_cm": 4.0,
-      "change_cm": 0.0,
-      "actual_raster_cm": 4.0,
+      "after_cm": 3.25,
+      "change_cm": -0.75,
+      "actual_raster_cm": 3.25,
       "raster_error_cm": 0.0
     }
   ],
@@ -147,6 +147,10 @@
   ],
   "vehicle_diagonal_cm": 11.313708498984761,
   "routing_status": "PASS",
+  "visible_buoy_margins_cm": {
+    "top_cm": 2.3,
+    "bottom_cm": 2.3
+  },
   "limitations": [
     "色区可驶入，色区间距不等于实体夹道。",
     "RDK 岛下方 2.5 cm 不通车。",
