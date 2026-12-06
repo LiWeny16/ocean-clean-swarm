@@ -83,7 +83,7 @@
       "id": "island_rdk",
       "center_cm": [
         123.5,
-        74.5
+        75
       ],
       "size_cm": [
         15,
@@ -103,7 +103,19 @@
     ],
     "collision": "rectangle",
     "render": false,
-    "swept_motion_envelope_cm": null
+    "swept_motion_envelope_cm": null,
+    "center_marker": {
+      "render": true,
+      "style": "x",
+      "span_cm": 0.6,
+      "stroke_cm": 0.04,
+      "rgba": [
+        30,
+        86,
+        112,
+        110
+      ]
+    }
   },
   "whirlpool": {
     "shape": "ellipse",
@@ -140,12 +152,12 @@
     {
       "id": "upper_a",
       "center_cm": [
-        158,
-        22
+        154,
+        26
       ],
       "size_cm": [
-        32,
-        26
+        40,
+        34
       ],
       "trash_type": "foam",
       "score": 2,
@@ -155,7 +167,7 @@
       "id": "lower_a",
       "center_cm": [
         154,
-        54
+        53
       ],
       "size_cm": [
         40,
@@ -169,7 +181,7 @@
       "id": "lower_b",
       "center_cm": [
         154,
-        67
+        66
       ],
       "size_cm": [
         40,
@@ -183,7 +195,7 @@
       "id": "lower_c",
       "center_cm": [
         154,
-        78
+        77
       ],
       "size_cm": [
         40,

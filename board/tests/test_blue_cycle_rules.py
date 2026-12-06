@@ -49,7 +49,7 @@ def test_print_map_conversion(cfg):
         (0.3225, 0.1825, 0.4375, 0.2975),
         (1.075, 0.695, 1.145, 0.765),
         (0.725, 0.165, 0.795, 0.235),
-        (1.16, 0.08, 1.31, 0.23),
+        (1.16, 0.075, 1.31, 0.225),
     ]
     assert [round((i.rect[2] - i.rect[0]) * 100, 4) for i in cfg.arena.islands] == [
         11.5,
@@ -60,35 +60,40 @@ def test_print_map_conversion(cfg):
     assert cfg.arena.whirlpool.model_dump() == dict(cx=0.5, cy=0.49, rx=0.16, ry=0.07)
     assert (cfg.arena.buoy_y_min, cfg.arena.buoy_y_max) == (0.05, 0.85)
     assert [z.rect for z in cfg.arena.zones.values()] == [
-        (1.42, 0.55, 1.74, 0.81),
-        (1.34, 0.30, 1.74, 0.42),
-        (1.34, 0.18, 1.74, 0.28),
-        (1.34, 0.08, 1.74, 0.16),
+        (1.34, 0.47, 1.74, 0.81),
+        (1.34, 0.31, 1.74, 0.43),
+        (1.34, 0.19, 1.74, 0.29),
+        (1.34, 0.09, 1.74, 0.17),
     ]
 
 
 @pytest.mark.parametrize(
     "x,y,zone",
     [
-        (1.58, 0.68, "A_top"),
-        (1.54, 0.36, "A_bot"),
-        (1.54, 0.23, "B_bot"),
-        (1.54, 0.12, "C_bot"),
+        (1.54, 0.64, "A_top"),
+        (1.54, 0.37, "A_bot"),
+        (1.54, 0.24, "B_bot"),
+        (1.54, 0.13, "C_bot"),
         (0.5, 0.45, None),
-        (1.34, 0.36, "A_bot"),
-        (1.34, 0.23, "B_bot"),
-        (1.34, 0.12, "C_bot"),
-        (1.54, 0.42, "A_bot"),
+        (1.34, 0.64, "A_top"),
+        (1.34, 0.37, "A_bot"),
+        (1.34, 0.24, "B_bot"),
+        (1.34, 0.13, "C_bot"),
+        (1.54, 0.81, "A_top"),
+        (1.54, 0.47, None),
+        (1.54, 0.43, "A_bot"),
+        (1.54, 0.31, None),
+        (1.54, 0.29, "B_bot"),
+        (1.54, 0.19, None),
+        (1.54, 0.17, "C_bot"),
+        (1.54, 0.09, None),
+        (1.74, 0.64, None),
+        (1.74, 0.37, None),
+        (1.74, 0.24, None),
+        (1.74, 0.13, None),
+        (1.54, 0.45, None),
         (1.54, 0.30, None),
-        (1.54, 0.28, "B_bot"),
         (1.54, 0.18, None),
-        (1.54, 0.16, "C_bot"),
-        (1.54, 0.08, None),
-        (1.74, 0.36, None),
-        (1.74, 0.23, None),
-        (1.74, 0.12, None),
-        (1.54, 0.29, None),
-        (1.54, 0.17, None),
     ],
 )
 def test_exclusive_zones_and_edges(cfg, x, y, zone):
@@ -158,7 +163,7 @@ def test_ai_matches_category_and_separate_zone(cfg):
     bot = AIBotController(cfg)
     pose = CarPoseSnapshot(x=0.95, y=0.68, yaw_deg=0, visible=True)
     for kind in ("foam", "bottle_cap", "fishing_net"):
-        item = TrashItem(kind, 1.35, 0.55, 200)
+        item = TrashItem(kind, 1.28, 0.55, 200)
         selected = bot._select_target("ai_risky", pose, [item])
         assert selected is not None
         _, name, goal = selected
@@ -179,7 +184,7 @@ def test_trash_uses_marker_homography(cfg):
     assert len(found) == 1 and (found[0].x, found[0].y) == (1.2, 0.6)
 
 
-async def push(e, kind="fishing_net", point=(1.54, 0.12), other=False):
+async def push(e, kind="fishing_net", point=(1.54, 0.13), other=False):
     x, y = point
     e._fleet.update_pose("A1", CarPoseSnapshot(x=x - 0.05, y=y, visible=True))
     e._latest_trash = [TrashItem(kind, x - 0.01, y, 200)]
@@ -196,9 +201,9 @@ async def push(e, kind="fishing_net", point=(1.54, 0.12), other=False):
 @pytest.mark.parametrize(
     "kind,point,points",
     [
-        ("foam", (1.58, 0.68), 2),
-        ("bottle_cap", (1.54, 0.23), 4),
-        ("fishing_net", (1.54, 0.12), 6),
+        ("foam", (1.54, 0.64), 2),
+        ("bottle_cap", (1.54, 0.24), 4),
+        ("fishing_net", (1.54, 0.13), 6),
     ],
 )
 async def test_fixed_score_settle_once_even_after_occlusion(
@@ -222,14 +227,14 @@ async def test_fixed_score_settle_once_even_after_occlusion(
 
 
 async def test_wrong_category_not_consumed(engine):
-    await push(engine, "fishing_net", (1.54, 0.19))
+    await push(engine, "fishing_net", (1.54, 0.20))
     await engine._update_trash_and_scoring(12)
     assert (
         engine.scores["total"] == 0
         and not next(iter(engine._tracked_trash.values())).scored
     )
-    engine._fleet.update_pose("A1", CarPoseSnapshot(x=1.49, y=0.15, visible=True))
-    engine._latest_trash = [TrashItem("fishing_net", 1.54, 0.15, 200)]
+    engine._fleet.update_pose("A1", CarPoseSnapshot(x=1.49, y=0.16, visible=True))
+    engine._latest_trash = [TrashItem("fishing_net", 1.54, 0.16, 200)]
     await engine._update_trash_and_scoring(12.1)
     engine._fleet.update_pose("A1", CarPoseSnapshot(x=0.2, y=0.7, visible=True))
     await engine._update_trash_and_scoring(12.2)
@@ -250,11 +255,11 @@ async def test_ambiguity_and_recovery_no_score(engine):
 
 async def test_contact_and_slow_drift_reset_settle(engine):
     await push(engine)
-    engine._fleet.update_pose("A2", CarPoseSnapshot(x=1.59, y=0.12, visible=True))
+    engine._fleet.update_pose("A2", CarPoseSnapshot(x=1.59, y=0.13, visible=True))
     await engine._update_trash_and_scoring(11.5)
     engine._fleet.update_pose("A2", CarPoseSnapshot(x=0.2, y=0.7, visible=True))
     for i in range(12):
-        engine._latest_trash = [TrashItem("fishing_net", 1.54 + i * 0.003, 0.12, 200)]
+        engine._latest_trash = [TrashItem("fishing_net", 1.54 + i * 0.003, 0.13, 200)]
         await engine._update_trash_and_scoring(11.6 + i * 0.2)
     assert engine.scores["total"] == 0
 
@@ -356,7 +361,7 @@ async def test_arm_completion_no_score(engine):
 
 @pytest.mark.parametrize("cid", ["A1", "A2", "A3", "A4"])
 @pytest.mark.parametrize(
-    "goal", [(1.58, 0.68), (1.54, 0.36), (1.54, 0.23), (1.54, 0.12)]
+    "goal", [(1.54, 0.64), (1.54, 0.37), (1.54, 0.24), (1.54, 0.13)]
 )
 def test_all_four_spawns_reach_every_effective_zone(cfg, cid, goal):
     assert GridPlanner(cfg).plan_path(cfg.cars[cid].spawn, goal)
@@ -532,7 +537,7 @@ def test_rdk_moved_footprint_and_closed_bottom_gap(cfg):
     planner = GridPlanner(cfg)
     start = cfg.cars["A1"].spawn
     assert planner.plan_path(start, (1.22, 0.32))  # old island centre is now water
-    assert not planner.plan_path(start, (1.235, 0.155))  # new island centre
+    assert not planner.plan_path(start, (1.235, 0.15))  # new island centre
     assert not planner.segment_clear((1.05, 0.065), (1.40, 0.065))
 
 
@@ -547,13 +552,15 @@ def test_separate_zones_have_no_exclusions_or_overlap(cfg):
         assert min(ax1, bx1) <= max(ax0, bx0) or min(ay1, by1) <= max(ay0, by0)
 
 
-def test_aligned_horizontal_bands_and_three_cm_rdk_gap(cfg):
-    zones = [cfg.arena.zones[n].rect for n in ("A_bot", "B_bot", "C_bot")]
-    assert [r[0] for r in zones] == pytest.approx([1.34] * 3)
-    assert [r[2] for r in zones] == pytest.approx([1.74] * 3)
-    assert [r[2] - r[0] for r in zones] == pytest.approx([0.40] * 3)
-    assert [r[3] - r[1] for r in zones] == pytest.approx([0.12, 0.10, 0.08])
-    assert [zones[i][1] - zones[i + 1][3] for i in (0, 1)] == pytest.approx([0.02, 0.02])
+def test_all_zones_aligned_with_symmetric_buoy_margins(cfg):
+    zones = [cfg.arena.zones[n].rect for n in ("A_top", "A_bot", "B_bot", "C_bot")]
+    assert [r[0] for r in zones] == pytest.approx([1.34] * 4)
+    assert [r[2] for r in zones] == pytest.approx([1.74] * 4)
+    assert [r[2] - r[0] for r in zones] == pytest.approx([0.40] * 4)
+    assert [r[3] - r[1] for r in zones] == pytest.approx([0.34, 0.12, 0.10, 0.08])
+    assert [zones[i][1] - zones[i + 1][3] for i in (0, 1, 2)] == pytest.approx([0.04, 0.02, 0.02])
+    assert cfg.arena.buoy_y_max - zones[0][3] == pytest.approx(0.04)
+    assert zones[-1][1] - cfg.arena.buoy_y_min == pytest.approx(0.04)
     rdk = next(i.rect for i in cfg.arena.islands if i.name == "island_rdk")
-    assert zones[1][0] - rdk[2] == pytest.approx(0.03)
-    assert rdk[1] - cfg.arena.buoy_y_min == pytest.approx(0.03)
+    assert zones[2][0] - rdk[2] == pytest.approx(0.03)
+    assert rdk[1] - cfg.arena.buoy_y_min == pytest.approx(0.025)
