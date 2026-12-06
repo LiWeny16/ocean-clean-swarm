@@ -18,6 +18,7 @@ class NetworkConfig(BaseModel):
     gateway_config_url: str = ""
     gateway_config_timeout_s: float = Field(default=1.5, gt=0)
     wifi_ssid: str = "OpenNet-2.4G"
+    wifi_hint: str = "OpenNet-2.4G / OpenNet 5G"
     ws_host: str = "0.0.0.0"
     ws_port: int = 8765
     udp_discover_port: int = 8766

@@ -166,7 +166,7 @@ class HubWsServer:
                                 {
                                     "type": "error",
                                     "code": "lan_required",
-                                    "message": "仅限连接场地内网 Wi-Fi 后访问",
+                                    "message": f"仅限连接场地内网 Wi-Fi ({self._config.network.wifi_hint}) 后访问",
                                 },
                                 ensure_ascii=False,
                             )

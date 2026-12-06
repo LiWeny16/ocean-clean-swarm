@@ -503,9 +503,10 @@
       .then((r) => (r.ok ? r.json() : null))
       .then((info) => {
         if (!info) return;
-        el("qrWifi").textContent = `仅限内网 Wi-Fi：${info.wifi_ssid}`;
+        const wifiLabel = info.wifi_hint || info.wifi_ssid;
+        el("qrWifi").textContent = `仅限内网 Wi-Fi：${wifiLabel}`;
         el("qrUrl").textContent = info.play_url;
-        el("qrModalWifi").textContent = `先连接 Wi-Fi「${info.wifi_ssid}」，再用手机扫码`;
+        el("qrModalWifi").textContent = `先连接 Wi-Fi「${wifiLabel}」，再用手机扫码`;
         el("qrModalUrl").textContent = info.play_url;
       })
       .catch(() => {});

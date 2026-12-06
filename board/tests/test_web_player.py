@@ -158,7 +158,7 @@ async def test_web_player_routes_qr_and_lan_only_guard() -> None:
             assert msg == {
                 "type": "error",
                 "code": "lan_required",
-                "message": "仅限连接场地内网 Wi-Fi 后访问",
+                "message": "仅限连接场地内网 Wi-Fi (OpenNet-2.4G / OpenNet 5G) 后访问",
             }
             try:
                 await asyncio.wait_for(blocked_ws.recv(), timeout=2.0)

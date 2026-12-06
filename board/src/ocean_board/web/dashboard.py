@@ -66,7 +66,7 @@ def render_play_html(config: AppConfig) -> str:
         .replace("__WS_PORT__", str(config.network.ws_port))
         .replace("__WEB_PORT__", str(config.network.web_port))
         .replace("__RDK_IP__", config.network.rdk_ip)
-        .replace("__WIFI_SSID__", config.network.wifi_ssid)
+        .replace("__WIFI_SSID__", config.network.wifi_hint)
     )
 
 
@@ -205,7 +205,7 @@ class DashboardServer:
                             {
                                 "ok": False,
                                 "code": "lan_required",
-                                "message": f"仅限连接场地内网 Wi-Fi ({self._config.network.wifi_ssid}) 后访问",
+                                "message": f"仅限连接场地内网 Wi-Fi ({self._config.network.wifi_hint}) 后访问",
                             },
                             ensure_ascii=False,
                         ).encode("utf-8")
@@ -219,7 +219,7 @@ class DashboardServer:
                             "<title>需要连接内网</title>"
                             "<body style='font-family:system-ui,sans-serif;padding:24px;background:#eff9fc;color:#12394e'>"
                             "<h2>请先连接场地内网 Wi-Fi</h2>"
-                            f"<p>本系统仅允许接入局域网 <b>{self._config.network.wifi_ssid}</b> 后扫码游玩。</p>"
+                            f"<p>本系统仅允许接入局域网 <b>{self._config.network.wifi_hint}</b> 后扫码游玩。</p>"
                             "</body></html>"
                         ).encode("utf-8")
                         await self._send_response(
@@ -246,6 +246,7 @@ class DashboardServer:
                     {
                         "play_url": play_url,
                         "wifi_ssid": self._config.network.wifi_ssid,
+                        "wifi_hint": self._config.network.wifi_hint,
                         "ws_port": self._config.network.ws_port,
                         "lan_only": self._config.network.lan_only,
                     },
