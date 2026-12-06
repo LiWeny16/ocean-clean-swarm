@@ -158,6 +158,22 @@ fun SettingsScreen(
                         onCheckedChange = { hubModeInput = it }
                     )
                 }
+                FilledTonalButton(
+                    onClick = {
+                        hubModeInput = true
+                        hubHostInput = TankProtocol.DEFAULT_RDK_HUB_HOST
+                        hubPortInput = TankProtocol.DEFAULT_WS_PORT.toString()
+                        onSaveHubSettings(
+                            true,
+                            TankProtocol.DEFAULT_RDK_HUB_HOST,
+                            TankProtocol.DEFAULT_WS_PORT,
+                            selectedCarInput
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("连接现场 S100 · ${TankProtocol.DEFAULT_RDK_HUB_HOST}")
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -165,7 +181,7 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = hubHostInput,
                         onValueChange = { hubHostInput = it },
-                        label = { Text("RDK IP") },
+                        label = { Text("主控地址") },
                         singleLine = true,
                         modifier = Modifier.weight(1.4f)
                     )

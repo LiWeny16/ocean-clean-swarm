@@ -12,7 +12,7 @@ TrashType = Literal["foam", "bottle_cap", "fishing_net"]
 
 
 class NetworkConfig(BaseModel):
-    rdk_ip: str = "192.168.1.221"
+    rdk_ip: str = "192.168.1.117"
     gateway_ip: str = "192.168.1.1"
     wifi_ssid: str = "OpenNet-2.4G"
     ws_host: str = "0.0.0.0"

@@ -230,7 +230,7 @@ async def ws_loop(hub_url: str, node: VbotRosBridge) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Vbot Robot Dog WebSocket Worker")
-    parser.add_argument("--hub", default="ws://192.168.1.221:8765/ws/dog")
+    parser.add_argument("--hub", default="ws://192.168.1.117:8765/ws/dog")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")

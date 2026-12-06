@@ -88,7 +88,7 @@ Android 与头部固件直接使用已提交的表情生成物，常规编译不
 
 | 配置项 | 示例 / 默认值 | 修改位置 |
 | --- | --- | --- |
-| S100 / 网关 | `192.168.1.221` / `192.168.1.1` | 主控实际网卡地址由操作系统配置；`board/config/arena.local.yaml` 中的 `network` 仅记录地址与设置服务监听 |
+| S100 / 网关 | `192.168.1.117` / `192.168.1.1` | 主控实际网卡地址由操作系统配置；`board/config/arena.local.yaml` 中的 `network` 仅记录地址与设置服务监听 |
 | Wi-Fi | SSID `OpenNet-2.4G`，2.4 GHz | 路由器与设备配网；YAML 中 `wifi_ssid` 不会替硬件连接 Wi-Fi |
 | X5 LE / Vbot | `192.168.1.192` / `192.168.1.116` | OS / DHCP 地址；Vbot Worker 的 `--hub` 指向 S100 |
 | 车辆 / App / 机械臂 / Vbot | TCP `8765` | `network.ws_port`；分别为 `/ws`（兼容 `/ws/car`）、`/ws/app`、`/ws/arm`、`/ws/dog`；手机设置、固件 NVS `server_host/server_port` 和 Worker `--hub` 要一致 |
@@ -168,7 +168,7 @@ export OCEAN_ADMIN_PIN
 uv run --project board --locked --extra dev --extra orbbec ocean-board --config board/config/arena.local.yaml --camera orbbec
 ```
 
-主控保持运行；另开终端或浏览器访问 `http://192.168.1.221:8080/` 与 `/admin`。仅启动服务不会自动开赛。现有 `board/scripts/deploy_to_rdk.py` 只上传文件、安装依赖，不负责启动服务；还存在默认密码和主机密钥检查问题，需先完成独立安全整改。
+主控保持运行；另开终端或浏览器访问 `http://192.168.1.117:8080/` 与 `/admin`。仅启动服务不会自动开赛。现有 `board/scripts/deploy_to_rdk.py` 只上传文件、安装依赖，不负责启动服务；还存在默认密码和主机密钥检查问题，需先完成独立安全整改。
 
 仓库也提供 [systemd 开机服务](board/systemd/ocean-board.service)，安装方法见 [主控模块说明](board/README.md)。模板使用 `/opt/ocean-clean-swarm/board`、`config/arena.yaml` 和配置默认的 `auto` 相机，并从 `/etc/default/ocean-board` 读取可选环境变量。实机使用前需核对部署路径，将 `ExecStart` 调整为本地配置与显式 `--camera orbbec`，在仅 root 可读的本机环境文件设置 PIN。设备若已启用该服务，不要再同时运行上述前台进程；通过服务管理运行实例，避免端口冲突。
 
@@ -177,13 +177,13 @@ uv run --project board --locked --extra dev --extra orbbec ocean-board --config 
 无真机械臂时，可在另一终端验证注册和任务回执：
 
 ```bash
-uv run --project arm_sdk --locked arm-mock --hub ws://192.168.1.221:8765/ws/arm
+uv run --project arm_sdk --locked arm-mock --hub ws://192.168.1.117:8765/ws/arm
 ```
 
 Mock 只等待并返回成功，**不会移动实体机械臂，也不会改变相机画面中的垃圾**。真实接入前必须在 [DualArmHandler](arm_sdk/src/arm_worker/client_template.py) 实现 `handle_piper_x` 的抓放与 `home`、`on_estop` 的硬件停车，并提供厂商 SDK / 接线说明；当前 PiPER-X 方法会抛出 `NotImplementedError`，A03 方法只是延时占位。适配完成后才使用：
 
 ```bash
-uv run --project arm_sdk --locked arm-worker --hub ws://192.168.1.221:8765/ws/arm
+uv run --project arm_sdk --locked arm-worker --hub ws://192.168.1.117:8765/ws/arm
 ```
 
 在本地 YAML 填写 `arms.safe_drop_points` 和 `arms.swept_rect`（左下角原点、米），现场确认每个安全落点与运动包络。`endpoints` 当前用来定义机械臂槽位，真实连接由 Worker 主动建立，不是 S100 根据空字符串自动连接硬件。默认落点为空、包络为 null，会阻止自动投放 / 开局。
@@ -205,7 +205,7 @@ source /opt/vita/ros/humble/setup.bash
 source /opt/vita/aorta/ros/local_setup.bash
 /usr/bin/python3 -c 'import rclpy, websockets, function_msgs, geometry_msgs, lowlevel_msg, peripheral_msgs, software_msgs, speech_msgs; print("Vbot imports OK; websockets", websockets.__version__)'
 cd /userdata/vbot/dog_sdk
-bash run_vbot.sh --hub ws://192.168.1.221:8765/ws/dog
+bash run_vbot.sh --hub ws://192.168.1.117:8765/ws/dog
 ```
 
 Worker 调用 `/set_speak`、`/volume_control`、`/display_node/play_emotion`、`/light_node/control`、`/head_action`，并使用 `/locomotion/status` 与 `/vel_cmd`。底盘庆祝动作只在允许运动且收到 `RL_TROT` 状态时发出；初次联调可在主控本地 YAML 设置 `dog.allow_locomotion: false`。连接或 `dog_ack` 不代表这些服务已经完成动作，须现场核验。
@@ -221,7 +221,7 @@ adb devices
 adb install -r app/android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-APK 的包名为 `com.digua.sparkbotrc`。手机与 S100 同网，在“连接设置”启用 Hub 模式，填写 S100 地址与端口 8765；在选船页认领可用真人车后进入驾驶舱。AI 车不能作为真人车绑定；默认 A1/A2 为真人，A3/A4 为 AI。比赛运行且小车解锁后才能移动，松开摇杆、退后台或断连会触发停车。菜单中的管理员入口打开浏览器 `/admin` 并重新验证服务端 PIN。
+APK 的包名为 `com.digua.sparkbotrc`。手机与 S100 同网，在“连接设置”可一键连接现场 S100（`192.168.1.117:8765`），也可输入自定义主控地址；在选船页认领可用真人车后进入驾驶舱。AI 车不能作为真人车绑定；默认 A1/A2 为真人，A3/A4 为 AI。比赛运行且小车解锁后才能移动，松开摇杆、退后台或断连会触发停车。菜单中的管理员入口打开浏览器 `/admin` 并重新验证服务端 PIN。
 
 ### 8. 没有完整硬件时的核心复现
 

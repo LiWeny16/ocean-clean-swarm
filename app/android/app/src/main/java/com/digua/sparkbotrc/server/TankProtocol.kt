@@ -15,7 +15,7 @@ import kotlin.math.roundToInt
 object TankProtocol {
     const val DEFAULT_WS_PORT = 8765
     const val DEFAULT_UDP_DISCOVER_PORT = 8766
-    const val DEFAULT_RDK_HUB_HOST = "192.168.1.221"
+    const val DEFAULT_RDK_HUB_HOST = "192.168.1.117"
     const val DISCOVER_REQUEST_MAGIC = "SPARKBOT_DISCOVER"
 
     val json = Json {

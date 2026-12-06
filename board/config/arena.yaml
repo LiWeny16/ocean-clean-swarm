@@ -1,7 +1,7 @@
-# 《蓝色循环》(Blue Cycle) - RDK S100 (192.168.1.221) 主控配置文件
+# 《蓝色循环》(Blue Cycle) - RDK S100 (192.168.1.117) 主控配置文件
 
 network:
-  rdk_ip: "192.168.1.221"
+  rdk_ip: "192.168.1.117"
   gateway_ip: "192.168.1.1"
   wifi_ssid: "OpenNet-2.4G"
   ws_host: "0.0.0.0"

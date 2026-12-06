@@ -1,6 +1,6 @@
 # 统一 WebSocket 核心协议规范 (v2.0)
 
-- **服务端地址**：`ws://192.168.1.221:8765`
+- **服务端地址**：`ws://192.168.1.117:8765`
 - **编码格式**：UTF-8 JSON 文本帧
 - **UDP 发现端口**：`8766`（收到 `SPARKBOT_DISCOVER` 后回复 `{"type":"discover_ack","ws_port":8765}`）
 
@@ -56,7 +56,7 @@
 | `dance` | `{"type":"dance"}` | 触发跳舞动作 |
 | `motor_config` | `{"type":"motor_config","left_invert":false,"right_invert":true,"swap_lr":false}` | 电机方向校准 |
 | `set_car_id` | `{"type":"set_car_id","car_id":"A1"}` | 将逻辑车号写入小车 NVS `"tank_ctrl"` |
-| `set_wifi` | `{"type":"set_wifi","ssid":"OpenNet-2.4G","password":"...","server_host":"192.168.1.221","server_port":8765,"car_id":"A1","reboot":true}` | 配置 Wi-Fi、主控地址与车号 |
+| `set_wifi` | `{"type":"set_wifi","ssid":"OpenNet-2.4G","password":"...","server_host":"192.168.1.117","server_port":8765,"car_id":"A1","reboot":true}` | 配置 Wi-Fi、主控地址与车号 |
 | `ping` | `{"type":"ping","ts":1733400000000}` | 链路延迟测速 |
 
 ---
@@ -130,7 +130,7 @@ v2 不兼容旧垃圾枚举和倍率：删除 `plastic/net/bonus`、`multiplier`
 ## 三、机械臂协同通道 (`/ws/arm`)
 
 > 支持**两种连接方式，消息体完全相同**：
-> 1. **默认推荐**：机械臂端作为 Client 连入 `ws://192.168.1.221:8765/ws/arm`；
+> 1. **默认推荐**：机械臂端作为 Client 连入 `ws://192.168.1.117:8765/ws/arm`；
 > 2. **可选模式**：机械臂队友在自己设备起 WS Server，RDK 配置 `arm.mode = "client"` 后主动连入。
 
 ### 1. 机械臂端注册与状态上报 -> RDK 主控

@@ -33,7 +33,7 @@ class MockDualArmHandler(DualArmHandler):
 
 def cli() -> None:
     parser = argparse.ArgumentParser(description="Mock Dual Arm Worker for Ocean Clean Swarm")
-    parser.add_argument("--hub", default="ws://192.168.1.221:8765/ws/arm")
+    parser.add_argument("--hub", default="ws://192.168.1.117:8765/ws/arm")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")

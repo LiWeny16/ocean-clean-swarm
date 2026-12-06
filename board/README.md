@@ -1,4 +1,4 @@
-# Ocean Board (`192.168.1.221`)
+# Ocean Board (`192.168.1.117`)
 
 RDK S100 主控核心模块，参见根目录 [README.md](../README.md)。
 

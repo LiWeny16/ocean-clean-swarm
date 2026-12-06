@@ -1,4 +1,4 @@
-"""Sync board/ and arm_sdk/ to the shared RDK S100 master (192.168.1.221)."""
+"""Sync board/ and arm_sdk/ to the shared RDK S100 master (192.168.1.117)."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def upload_dir(sftp: paramiko.SFTPClient, local_dir: Path, remote_dir: str) -> N
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Deploy Ocean Clean Swarm to RDK S100")
-    parser.add_argument("--host", default="192.168.1.221")
+    parser.add_argument("--host", default="192.168.1.117")
     parser.add_argument("--user", default="root")
     parser.add_argument("--password", default="root")
     parser.add_argument("--remote-root", default="/opt/ocean-clean-swarm")

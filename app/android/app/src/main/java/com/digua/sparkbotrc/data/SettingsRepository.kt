@@ -1,6 +1,7 @@
 package com.digua.sparkbotrc.data
 
 import android.content.Context
+import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -12,7 +13,10 @@ import com.digua.sparkbotrc.server.TankProtocol
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "sparkbot_rc_settings")
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "sparkbot_rc_settings",
+    produceMigrations = { listOf(SettingsRepository.S100HostMigration) }
+)
 
 data class AppSettings(
     val hubMode: Boolean = true,
@@ -40,11 +44,31 @@ class SettingsRepository(private val context: Context) {
         val SERVER_AUTO_START = booleanPreferencesKey("server_auto_start")
         val TARGET_SERVER_HOST = stringPreferencesKey("target_server_host")
         val TARGET_SERVER_PORT = intPreferencesKey("target_server_port")
+        val S100_HOST_MIGRATED = booleanPreferencesKey("s100_host_migrated")
         val SAVED_SSID = stringPreferencesKey("saved_ssid")
         val SAVED_PASSWORD = stringPreferencesKey("saved_password")
         val LEFT_MOTOR_INVERT = booleanPreferencesKey("left_motor_invert")
         val RIGHT_MOTOR_INVERT = booleanPreferencesKey("right_motor_invert")
         val SWAP_LEFT_RIGHT = booleanPreferencesKey("swap_left_right")
+    }
+
+    internal object S100HostMigration : DataMigration<Preferences> {
+        private const val OLD_S100_HOST = "192.168.1.221"
+
+        override suspend fun shouldMigrate(currentData: Preferences): Boolean =
+            currentData[Keys.S100_HOST_MIGRATED] != true
+
+        override suspend fun migrate(currentData: Preferences): Preferences =
+            currentData.toMutablePreferences().apply {
+                for (key in listOf(Keys.HUB_HOST, Keys.TARGET_SERVER_HOST)) {
+                    if (this[key]?.trim() == OLD_S100_HOST) {
+                        this[key] = TankProtocol.DEFAULT_RDK_HUB_HOST
+                    }
+                }
+                this[Keys.S100_HOST_MIGRATED] = true
+            }
+
+        override suspend fun cleanUp() = Unit
     }
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
