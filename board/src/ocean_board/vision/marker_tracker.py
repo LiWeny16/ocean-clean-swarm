@@ -120,6 +120,8 @@ class MarkerTracker:
             world_corners = cv2.perspectiveTransform(points, transform)[0]
             center = world_corners.mean(axis=0)
             forward = world_corners[:2].mean(axis=0) - center
+            camera = self._config.camera
+            center = center * camera.roof_scale + camera.roof_offset_m
             poses[car_id] = CarPoseSnapshot(
                 x=round(float(center[0]), 3),
                 y=round(float(center[1]), 3),

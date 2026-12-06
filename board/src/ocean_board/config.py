@@ -35,6 +35,10 @@ class CameraConfig(BaseModel):
     marker_size_m: float = 0.02
     calibration_max_age_s: float = Field(default=3.0, gt=0)
     corner_marker_rect_m: tuple[FiniteFloat, FiniteFloat, FiniteFloat, FiniteFloat] | None = None
+    # Parallel tag and floor planes yield a uniform scale and translation after
+    # the floor homography. Floor-level props and the corner tags use no correction.
+    roof_scale: float = Field(default=1.0, gt=0, le=1)
+    roof_offset_m: tuple[FiniteFloat, FiniteFloat] = (0.0, 0.0)
 
     @field_validator("corner_marker_rect_m")
     @classmethod
@@ -84,6 +88,7 @@ class ArenaConfig(BaseModel):
     whirlpool: WhirlpoolConfig = Field(default_factory=WhirlpoolConfig)
     arm_zone_rect: tuple[float, float, float, float] = (0.815, 0.365, 0.985, 0.535)
     zones: dict[str, ZoneConfig] = Field(default_factory=dict)
+    drive_rect_m: tuple[FiniteFloat, FiniteFloat, FiniteFloat, FiniteFloat] | None = None
 
 
 class TrashTypeConfig(BaseModel):
@@ -253,4 +258,14 @@ def load_config(path: str | Path | None = None) -> AppConfig:
     if map_path := raw.pop("map_file", None):
         source = json.loads((cfg_path.parent / map_path).read_text(encoding="utf-8"))
         raw = apply_print_map(raw, source)
+    if survey_path := raw.pop("field_survey_file", None):
+        survey = json.loads((cfg_path.parent / survey_path).read_text(encoding="utf-8"))
+        raw.setdefault("camera", {}).update(survey["camera"])
+        raw["arena"].update(survey["arena"])
+        for car, marker in survey["markers"].items():
+            raw["cars"][car]["marker_id"] = marker
+        for name, (x0, y0, x1, y1) in survey["zone_rects_m"].items():
+            if x0 >= x1 or y0 >= y1:
+                raise ValueError(f"Invalid surveyed zone {name}")
+            raw["arena"]["zones"][name]["polygon"] = [(x0,y0), (x1,y0), (x1,y1), (x0,y1)]
     return AppConfig.model_validate(raw)

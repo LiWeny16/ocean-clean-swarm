@@ -29,14 +29,15 @@ class GridPlanner:
         detector = FieldDetector(self.config)
         self.blocked = [[False] * self.cols for _ in range(self.rows)]
         solids = [i.rect for i in a.islands] + [a.arm_zone_rect]
+        left, bottom, right, top = a.drive_rect_m or (0, 0, a.width_m, a.height_m)
         for r in range(self.rows):
             for c in range(self.cols):
                 x, y = self._to_world(r, c)
                 self.blocked[r][c] = (
-                    x < self.margin
-                    or x > a.width_m - self.margin
-                    or y < a.buoy_y_min + self.margin
-                    or y > a.buoy_y_max - self.margin
+                    x < left + self.margin
+                    or x > right - self.margin
+                    or y < max(bottom, a.buoy_y_min) + self.margin
+                    or y > min(top, a.buoy_y_max) - self.margin
                     or any(
                         x0 - self.margin <= x <= x1 + self.margin
                         and y0 - self.margin <= y <= y1 + self.margin

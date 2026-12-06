@@ -28,6 +28,8 @@ camera:
 
 # Single geometry/rules source shared with the confirmed 180 × 90 cm print map.
 map_file: maps/blue_cycle.json
+# 仅适用于 12 月 7 日已测量的现场桌面、镜位和车顶码。
+# field_survey_file: surveys/s100-demo-table.json
 arena:
   # Runtime corner order: bottom-left, bottom-right, top-right, top-left.
   corner_marker_ids: [10, 11, 12, 13]
