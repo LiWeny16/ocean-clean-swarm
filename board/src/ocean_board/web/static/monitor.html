@@ -308,6 +308,7 @@
               <th>角色</th>
               <th>IP</th>
               <th>MAC</th>
+              <th>版本 / 电量</th>
               <th>Ping</th>
               <th>ARP</th>
               <th>服务端口</th>
@@ -497,6 +498,18 @@
     }
 
     function renderDevices(mon) {
+      const LIGHT_NAMES = {
+        2: "w2 常亮",
+        3: "w3 快闪",
+        4: "w4 慢呼吸",
+        5: "w5 快呼吸",
+        6: "w6 流光",
+        7: "w7 炫彩",
+        8: "w8 休眠",
+        9: "w9 红闪惩罚",
+        10: "w10 白闪脱困",
+      };
+
       const cars = mon.cars || {};
       const carGrid = el("carGrid");
       carGrid.replaceChildren();
@@ -512,6 +525,16 @@
         const bat = (typeof c.battery_pct === "number" && c.battery_pct >= 0) ? c.battery_pct : null;
         const rssi = (typeof c.rssi === "number" && c.rssi !== 0) ? `${c.rssi} dBm` : "--";
         const rtt = c.rtt_ms != null ? `${c.rtt_ms} ms` : (c.ping_ok ? "OK" : "--");
+        const ver = c.version ? `v${c.version}` : "未上报";
+        const boardTag = c.board || "--";
+        const chassisTxt = c.online
+          ? (c.chassis_online ? `<span style="color:#86efac">底盘在线</span>` : `<span style="color:#fca5a5">底盘离线!</span>`)
+          : "--";
+        const chargeTxt = c.charging ? " ⚡充电中" : "";
+        const batColor = (bat === null || !c.chassis_online || bat < 25) ? "var(--red)" : (c.charging ? "var(--cyan)" : "var(--green)");
+        const lightTxt = LIGHT_NAMES[c.light_mode] || (c.light_mode != null ? `w${c.light_mode}` : "--");
+        const upTxt = (typeof c.uptime_s === "number" && c.uptime_s > 0) ? `${Math.floor(c.uptime_s / 60)}m${c.uptime_s % 60}s` : "--";
+        const sramTxt = (typeof c.free_sram === "number" && c.free_sram > 0) ? `${Math.round(c.free_sram / 1024)} KB` : "--";
         const pose = c.pose?.visible
           ? `(${Number(c.pose.x).toFixed(2)}, ${Number(c.pose.y).toFixed(2)}) ${Number(c.pose.yaw_deg).toFixed(0)}°`
           : "未见 Tag";
@@ -521,12 +544,15 @@
             <span><span class="dot ${c.online ? "ok" : (c.ping_ok ? "warn" : "err")}"></span> ${cid} · ${c.display_name || cid}</span>
             <span class="muted">${c.online ? "WS在线" : (c.ping_ok ? "Ping通/未连WS" : "离线")}</span>
           </div>
+          <div class="kv"><span class="k">固件 / 板型</span><span class="mono">${ver} · ${boardTag}</span></div>
           <div class="kv"><span class="k">IP / Ping</span><span class="mono">${c.ip || "--"} · ${rtt}</span></div>
           <div class="kv"><span class="k">MAC</span><span class="mono">${c.mac || "--"}</span></div>
-          <div class="kv"><span class="k">电量 / 信号</span><span class="mono">${bat !== null ? bat + "%" : "--"} · ${rssi}</span></div>
+          <div class="kv"><span class="k">电量 / 信号</span><span class="mono">${bat !== null ? bat + "%" + chargeTxt : "--"} · ${rssi}</span></div>
+          <div class="kv"><span class="k">底盘 / 灯效</span><span class="mono">${chassisTxt} · ${lightTxt}</span></div>
+          <div class="kv"><span class="k">运行 / 内存</span><span class="mono">${upTxt} · ${sramTxt}</span></div>
           <div class="kv"><span class="k">接管 / 状态</span><span>${c.claimed_by || (c.role === "spare" ? "备用" : c.role)} · ${c.penalty_state || "NORMAL"}</span></div>
           <div class="kv"><span class="k">视觉定位</span><span class="mono">${pose}</span></div>
-          <div class="bat-bar"><div class="bat-fill" style="width:${bat ?? 0}%; background:${bat !== null && bat < 25 ? "var(--red)" : "var(--green)"}"></div></div>
+          <div class="bat-bar"><div class="bat-fill" style="width:${bat ?? 0}%; background:${batColor}"></div></div>
         `;
         carGrid.appendChild(card);
       }
@@ -544,6 +570,7 @@
             <span><span class="dot ${arm.online ? "ok" : "err"}"></span> 机械臂 ${armId}</span>
             <span class="muted">${arm.online ? arm.state : "离线"}</span>
           </div>
+          <div class="kv"><span class="k">固件 / 协议</span><span class="mono">${arm.version ? "v" + arm.version : "--"}</span></div>
           <div class="kv"><span class="k">任务</span><span class="mono">${arm.current_task_id || "--"}</span></div>
           <div class="kv"><span class="k">异常</span><span>${arm.error || "无"}</span></div>
         `;
@@ -608,6 +635,7 @@
       if (!lan) return;
       const rows = el("lanRows");
       rows.replaceChildren();
+      const carsById = latestMonitor?.cars || {};
       for (const h of lan.hosts || []) {
         trackStateChange(`lan_${h.id}`, !!h.reachable, `局域网节点 ${h.label} (${h.ip || "?"})`);
         const tr = document.createElement("tr");
@@ -617,11 +645,26 @@
         const pingTxt = h.reachable
           ? `<span style="color:#86efac" class="mono">${h.rtt_ms != null ? h.rtt_ms + " ms" : "可达"}</span>`
           : `<span style="color:#fca5a5">不可达</span>`;
+        let metaTxt = "--";
+        if (h.id && h.id.startsWith("car_")) {
+          const cid = h.id.slice(4);
+          const car = carsById[cid];
+          if (car) {
+            const v = car.version ? `v${car.version}` : "--";
+            const b = (typeof car.battery_pct === "number" && car.battery_pct >= 0) ? `${car.battery_pct}%` : "--";
+            const ch = car.charging ? "⚡" : "";
+            metaTxt = `${v} · ${b}${ch}`;
+          }
+        } else if (h.id === "rdk_s100") {
+          const ctrlVer = latestMonitor?.controller_version ? `v${latestMonitor.controller_version}` : "--";
+          metaTxt = `${ctrlVer} · 市电`;
+        }
         tr.innerHTML = `
           <td><span class="dot ${h.reachable ? "ok" : "err"}"></span> ${h.label}</td>
           <td class="muted">${h.role}</td>
           <td class="mono">${h.ip || "--"}</td>
           <td class="mono muted">${h.mac || "--"}</td>
+          <td class="mono">${metaTxt}</td>
           <td>${pingTxt}</td>
           <td class="mono muted">${h.arp_state || "--"}</td>
           <td>${portsHtml || "--"}</td>
@@ -639,10 +682,11 @@
 
       const sys = lan.system || {};
       el("wifiChip").textContent = `Wi-Fi: ${lan.wifi_ssid || "--"}`;
+      const ctrlVer = latestMonitor?.controller_version ? `v${latestMonitor.controller_version} · ` : "";
       const load = sys.load_1m != null ? `Load ${sys.load_1m}` : "Load --";
       const mem = sys.mem_pct != null ? `Mem ${sys.mem_pct}%` : "Mem --";
       const temp = sys.temp_c != null ? ` · ${sys.temp_c}°C` : "";
-      el("sysChip").textContent = `S100: ${load} · ${mem}${temp}`;
+      el("sysChip").textContent = `S100: ${ctrlVer}${load} · ${mem}${temp}`;
 
       const ports = (lan.listening_ports || []).map(p => ":" + p.port).join(" ");
       el("portsSummary").textContent = `S100 监听端口: ${ports || "--"}`;

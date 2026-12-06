@@ -18,6 +18,7 @@ class ArmSession:
     arm_id: str
     ws: Any = None
     state: str = "idle"
+    version: str = ""
     current_task_id: str | None = None
     error: str | None = None
 
@@ -43,6 +44,7 @@ class ArmBridge:
                 session = self._arms.setdefault(arm_id, ArmSession(arm_id=arm_id))
                 session.ws = ws
                 session.state = "idle"
+                session.version = reg.version
                 if arm_id not in registered:
                     registered.append(arm_id)
             logger.info("Registered robotic arms: %s (version=%s)", reg.arms, reg.version)
@@ -157,6 +159,7 @@ class ArmBridge:
             arm_id: {
                 "online": session.ws is not None,
                 "state": session.state if session.ws is not None else "offline",
+                "version": session.version,
                 "current_task_id": session.current_task_id,
                 "error": session.error,
             }

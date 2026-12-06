@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import importlib.metadata
 import json
 import logging
 import os
@@ -639,8 +640,14 @@ class MonitorService:
             "trash_count": arena.get("trash_count", 0),
         }
 
+        try:
+            ctrl_ver = importlib.metadata.version("ocean-board")
+        except Exception:
+            ctrl_ver = "0.1.0"
+
         return {
             "ts": round(time.time(), 3),
+            "controller_version": ctrl_ver,
             "hub_connected": self._hub_connected_provider() if self._hub_connected_provider else True,
             "match": {
                 "state": arena.get("match_state", "idle"),

@@ -133,14 +133,47 @@ async def test_monitor_endpoints_and_camera_stream(monkeypatch) -> None:
     )
     await dashboard.start()
     try:
+        class _DummyWs:
+            async def send(self, _msg: str) -> None:
+                return None
+
+        await fleet.on_car_telemetry(
+            _DummyWs(),
+            {
+                "type": "telemetry",
+                "version": "2.0.0",
+                "board": "esp-sparkbot",
+                "car_id": "A1",
+                "mac": "11:22:33:44:55:66",
+                "ip": "192.168.1.101",
+                "battery_pct": 85,
+                "charging": False,
+                "chassis_online": True,
+                "light_mode": 2,
+                "motor_cfg": 2,
+                "uptime_s": 42,
+            },
+        )
+        await arm_bridge.handle_arm_message(
+            _DummyWs(),
+            {"type": "arm_register", "arms": ["piper_x"], "version": "1.2.0"},
+        )
+
         hdr, body = await _http_request("127.0.0.1", 18088, "/")
         assert b"200 OK" in hdr
         assert "蓝色循环 · RDK S100 实时中控面板".encode("utf-8") in body
+        assert "固件 / 板型".encode("utf-8") in body
+        assert "版本 / 电量".encode("utf-8") in body
 
         hdr, body = await _http_request("127.0.0.1", 18088, "/api/monitor")
         assert b"200 OK" in hdr
         payload = json.loads(body.decode("utf-8"))
+        assert payload["controller_version"]
         assert "A1" in payload["cars"]
+        assert payload["cars"]["A1"]["version"] == "2.0.0"
+        assert payload["cars"]["A1"]["chassis_online"] is True
+        assert payload["cars"]["A1"]["light_mode"] == 2
+        assert payload["arms"]["piper_x"]["version"] == "1.2.0"
         assert payload["apps"][0]["bound_car_id"] == "A1"
         assert payload["vision"]["backend"] == "mock"
         assert payload["lan"]["hosts"][0]["rtt_ms"] == 1.2
