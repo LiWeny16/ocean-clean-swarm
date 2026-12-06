@@ -44,7 +44,7 @@ INTRO_EN = Cue("I'm Dagua, the Blue Cycle host. Ask me how to play, how to score
 AWAKE = Cue("我在，船长！")
 AWAKE_EN = Cue("I'm here, captain. Go ahead!")
 _WAKE = re.compile(
-    r"^[\W_]*(?:(?P<zh>大[\W_]*瓜[\W_]*大[\W_]*瓜|[大打][\W_]*头[\W_]*大[\W_]*头)"
+    r"^[\W_]*(?:(?P<zh>大[\W_]*瓜[\W_]*大[\W_]*瓜|[大打][\W_]*头[\W_]*[大打][\W_]*头)"
     r"|he[iy][\W_]*sirie?(?![a-z])|헤이\s*시리)[\W_]*", re.IGNORECASE,
 )
 DIALOGUE_IDLE_S = 18.0
@@ -88,7 +88,9 @@ class WakeWord:
         if match:
             self.open(now)
             request = text[match.end():].strip()
-            return request or (AWAKE if match.group("zh") else AWAKE_EN)
+            if match.group("zh") and speech_key(request) in ("", "啊", "呀", "在吗", "你在吗"):
+                return AWAKE
+            return request or AWAKE_EN
         if self.active(now) or speech_intent(text) == "rules":
             self.open(now)
             return text

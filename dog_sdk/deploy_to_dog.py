@@ -28,7 +28,7 @@ def main() -> None:
         sftp.mkdir(args.remote_dir)
 
     for fname in ("model_commentary.py", "arena_presenter.py", "arena_tools.py", "face_roster.py",
-                  "arena_host.py", "arena_music.py", "arena_theme.wav", "local_voice.py", "speaker_direction.py", "vision_follow.py",
+                  "arena_host.py", "arena_music.py", "arena_theme.wav", "arena_wake.wav", "local_voice.py", "speaker_direction.py", "vision_follow.py",
                   "vbot_worker.py", "run_vbot.sh", "README.md"):
         src = sdk_dir / fname
         if src.exists():

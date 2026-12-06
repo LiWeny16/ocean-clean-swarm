@@ -128,6 +128,7 @@ def test_host():
     host._snapshot = None
     host._latched = False
     host._clock = None
+    host._music = None
     host._playback_requested_at = 0.0
     host._wake = WakeWord()
     host._counter = itertools.count()
@@ -173,6 +174,35 @@ class HostControlTests(unittest.TestCase):
         tick("running")
         self.assertEqual(frames[-1], (2, first))
 
+    def test_local_wake_uses_the_speaker_even_when_native_speech_is_busy(self):
+        from array import array
+        host = test_host()
+        frames = []
+        host._music = ArenaMusic(lambda seq, samples: frames.append(samples))
+        self.assertGreater(max(host._music.wake_prompt), 1000)
+        host._music.wake_prompt = array("h", [100]) * (FRAME_SAMPLES + 24)
+        self.assertTrue(host._present(AWAKE, threading.Event()))
+        self.assertEqual([len(frame) for frame in frames], [FRAME_SAMPLES, 24])
+        host.bridge.speak.assert_not_called()
+        host._stopped = True
+        self.assertFalse(host._present(AWAKE, threading.Event()))
+        self.assertEqual(len(frames), 2)
+
+    def test_last_three_seconds_sound_once_per_referee_second(self):
+        tones, baseline = [], []
+        speaker = ArenaMusic(lambda seq, frame: tones.append(frame))
+        plain = ArenaMusic(lambda seq, frame: baseline.append(frame))
+        for second in (4.1, 3.4, 2.9, 2.9, 2.9, 2.9, 2.9, 2.9, 2.9, 1.9, .9):
+            speaker.tick("running", False, remaining_s=second)
+            plain.tick("running", False)
+        self.assertEqual(tones[:2], baseline[:2])
+        self.assertNotEqual(tones[2], baseline[2])
+        self.assertEqual(tones[8], baseline[8])
+        self.assertNotEqual(tones[-1], baseline[-1])
+        speaker.tick("paused", False, remaining_s=.8)
+        speaker.tick("finished", False, remaining_s=0)
+        self.assertEqual(len(tones), len(baseline))
+
     def test_reconnect_restores_host_audio_without_unlocking_the_chassis(self):
         host = test_host()
         host._control.call_async.side_effect = AssertionError("Chassis interlock is independent")
@@ -217,7 +247,7 @@ class HostControlTests(unittest.TestCase):
             self.assertEqual(host._present(AWAKE, cancel), not stop)
             expected = [call(AWAKE.text, "ocean-host-0", pre_check=True)]
             if not stop:
-                expected.append(call(AWAKE.text, "ocean-host-0"))
+                expected.append(call(AWAKE.text, "ocean-host-0", pre_check=False))
             self.assertEqual(host.bridge.speak.call_args_list, expected)
             host.bridge.host_posture.assert_not_called()
             host.bridge._move_head.assert_not_called()

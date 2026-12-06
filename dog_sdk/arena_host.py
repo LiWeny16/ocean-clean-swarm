@@ -16,10 +16,10 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from arena_presenter import (
-    Cue, INTRO, INTRO_EN, RULES, RULES_EN, RULES_KO, WakeWord,
+    AWAKE, Cue, INTRO, INTRO_EN, RULES, RULES_EN, RULES_KO, WakeWord,
     english, immediate_command, korean, match_cues, speech_intent, speech_key, status_line, wakes_host,
 )
-from arena_music import ArenaMusic, FRAME_SECONDS
+from arena_music import ArenaMusic, FRAME_SAMPLES, FRAME_SECONDS
 logger = logging.getLogger(__name__)
 LATCH = Path(__file__).with_name("arena_host.estop")
 
@@ -135,6 +135,7 @@ class ArenaHost:
         self._turn: tuple[Priority, threading.Event] | None = None
         self._audience_revision = 0
         self._snapshot: tuple[float, dict] | None = None
+        self._music = None
         self._music_timer = None
         try:
             self._music = ArenaMusic.on_robot(bridge)
@@ -273,8 +274,9 @@ class ArenaHost:
                 self._enqueue(Priority.MATCH, Cue(line, "cheer_wiggle", "cheer"))
             return
         else:
-            cue = _REACTIONS.get(event, _REACTIONS["encourage"])
-        self._enqueue(Priority.REFEREE, cue)
+            cue = _REACTIONS.get(event)
+            if cue is not None:
+                self._enqueue(Priority.REFEREE, cue)
 
     def _discard_jobs(self) -> None:
         while True:
@@ -344,7 +346,7 @@ class ArenaHost:
     def _hear(self, text: str) -> None:
         text = text.strip()[:250]
         key = speech_key(text)
-        if key.startswith("打头大头"):
+        if key[:4] in ("打头大头", "打头打头", "大头打头"):
             key = "大头大头" + key[4:]
         now = time.monotonic()
         with self._guard:
@@ -380,7 +382,8 @@ class ArenaHost:
             phase = snapshot.get("match_state") if snapshot else None
             if self._stopped or self._closed.is_set():
                 phase = "idle"
-            self._music.tick(phase, speaking=self._clock is not None)
+            self._music.tick(phase, speaking=self._clock is not None,
+                             remaining_s=snapshot.get("remaining_s") if snapshot else None)
 
     def _voice(self, message) -> None:
         with self._guard:
@@ -420,6 +423,8 @@ class ArenaHost:
             with self._guard:
                 if scope.is_set() or time.monotonic() - queued > deadline:
                     continue
+                if priority == Priority.COMMENTARY and (self._fresh_snapshot() or {}).get("match_state") != "running":
+                    continue
                 if priority == Priority.AUDIENCE and revision != self._audience_revision:
                     continue
                 turn = self._turn = priority, threading.Event()
@@ -448,6 +453,44 @@ class ArenaHost:
             return (Cue(status_line(self._fresh_snapshot(), en=english(text)), expression="think"),)
         return (INTRO_EN if english(text) else INTRO,)
 
+    def _play_wake(self, clock: SpeechClock, cancel: threading.Event) -> bool:
+        audio = self._music.wake_prompt
+        start = time.monotonic()
+        for i in range(0, len(audio), FRAME_SAMPLES):
+            with self._guard:
+                if self._stopped or cancel.is_set():
+                    return False
+                self._music.play_frame(audio[i:i + FRAME_SAMPLES])
+                clock.started.set()
+            deadline = start + (i // FRAME_SAMPLES + 1) * FRAME_SECONDS
+            if cancel.wait(max(0, deadline - time.monotonic())):
+                return False
+        clock.finished.set()
+        logger.info("Arena wake acknowledgement played on speaker")
+        return True
+
+    def _start_speech(self, text: str, req_id: str, cancel: threading.Event) -> bool:
+        deadline = time.monotonic() + 4
+        while not cancel.is_set():
+            for check in (True, False):
+                with self._guard:
+                    if self._stopped or cancel.is_set():
+                        return False
+                    future = self.bridge.speak(text, req_id, pre_check=check)
+                result = _result(future, 1.5, cancel) if future is not None else None
+                if result is not None and result.success:
+                    continue
+                reason = getattr(result, "message", "no acknowledgement")
+                if reason == "BRIDGE_COMMAND_OWNER_BUSY" and time.monotonic() < deadline:
+                    cancel.wait(.25)
+                    break
+                if not cancel.is_set():
+                    logger.warning("Vbot speech unavailable for %s (%s)", req_id, reason)
+                return False
+            else:
+                return True
+        return False
+
     def _present(self, cue: Cue, cancel: threading.Event) -> bool:
         req_id = f"ocean-host-{next(self._counter)}"
         clock = SpeechClock(cue.text, req_id)
@@ -461,23 +504,13 @@ class ArenaHost:
                 self._input.discard()
             self._playback_requested_at = time.monotonic()
             self._spoken.append((clock.text, self._playback_requested_at))
-            prepare = self.bridge.speak(cue.text, req_id, pre_check=True)
         try:
-            prepared = _result(prepare, 1.5, cancel) if prepare is not None else None
-            if prepared is None or not prepared.success:
-                if not cancel.is_set():
-                    logger.warning("Vbot speech preparation failed for %s (%s)", req_id,
-                                   getattr(prepared, "message", "no acknowledgement"))
-                return False
-            with self._guard:
-                if cancel.is_set() or self._stopped:
-                    return False
-                future = self.bridge.speak(cue.text, req_id)
-            replied = _result(future, 1.5, cancel) if future is not None else None
-            if replied is None or not replied.success:
-                if not cancel.is_set():
-                    logger.warning("Vbot speech start failed for %s (%s)", req_id,
-                                   getattr(replied, "message", "no acknowledgement"))
+            if cue == AWAKE and self._music is not None:
+                try:
+                    return self._play_wake(clock, cancel)
+                except (OSError, RuntimeError, ValueError) as exc:
+                    logger.warning("Local wake playback unavailable (%s)", exc)
+            if not self._start_speech(cue.text, req_id, cancel):
                 return False
             # The native playback emits a start and completion notification.
             # The timeout also covers firmware revisions without those events.
