@@ -39,6 +39,7 @@ class CameraConfig(BaseModel):
     # the floor homography. Floor-level props and the corner tags use no correction.
     roof_scale: float = Field(default=1.0, gt=0, le=1)
     roof_offset_m: tuple[FiniteFloat, FiniteFloat] = (0.0, 0.0)
+    detector_profile: Literal["auto", "fiducial", "real"] = "auto"
 
     @field_validator("corner_marker_rect_m")
     @classmethod
@@ -139,6 +140,10 @@ class GameConfig(BaseModel):
     default_mode: Literal["open", "2p2ai", "3p1ai", "4p0ai"] = "2p2ai"
     duration_s: float = Field(default=100.0, gt=0)
     score_settle_s: float = 1.5
+    move_jitter_m: float = Field(default=0.006, ge=0)
+    min_push_distance_m: float = Field(default=0.025, ge=0)
+    require_full_containment: bool = True
+    require_origin_outside_zone: bool = True
     spawn_40s_at_elapsed: float = 40.0
     spawn_70s_at_elapsed: float = 70.0
     min_trash_for_70s_refill: int = 3

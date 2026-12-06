@@ -28,14 +28,20 @@ class TrackedTrash:
     x: float
     y: float
     zone: str | None = None
+    footprint: tuple[tuple[float, float], ...] = ()
     last_pusher: str = ""
     last_moved_ts: float = 0.0
     settled_since: float | None = None
     scored: bool = False
+    scored_ts: float = 0.0
+    scored_zone: str | None = None
     last_seen_ts: float = 0.0
     anchor_x: float = 0.0
     anchor_y: float = 0.0
+    entered_from_outside: bool = False
+    pre_existing_in_zone: bool = False
     nearby: set[str] = field(default_factory=set)
+    push_distance_by_car: dict[str, float] = field(default_factory=dict)
 
 
 class GameEngine:
@@ -70,6 +76,8 @@ class GameEngine:
         self._tracked_trash: dict[str, TrackedTrash] = {}
         self._next_trash_uid = 1
         self._last_trash_ts = 0.0
+        self._scored_event_ids: set[str] = set()
+        self._scored_records: list[dict[str, Any]] = []
         self._spawn_40s_done = self._spawn_70s_done = False
         self._rng = random.Random()
         self._bg_tasks: set[asyncio.Task] = set()
@@ -178,6 +186,9 @@ class GameEngine:
         self.recycled_counts = dict.fromkeys(self._config.trash_types, 0)
         self._tracked_trash.clear()
         self._latest_trash.clear()
+        self._next_trash_uid = 1
+        self._scored_event_ids.clear()
+        self._scored_records.clear()
         self._spawn_40s_done = self._spawn_70s_done = False
         self.last_error = ""
         self._fleet.reset_match_stats()
@@ -464,44 +475,87 @@ class GameEngine:
         a, b = abs(u) - half, abs(v) - half
         return math.hypot(max(0, a), max(0, b)) + min(0, max(a, b))
 
+    def _match_tracked_trash(
+        self,
+        det: TrashItem,
+        det_zone: str | None,
+        unmatched: set[str],
+    ) -> str | None:
+        unscored_candidates = [
+            (math.hypot(t.x - det.x, t.y - det.y), uid)
+            for uid in unmatched
+            if not (t := self._tracked_trash[uid]).scored and t.trash_type == det.trash_type
+        ]
+        dist, uid = min(unscored_candidates, default=(math.inf, ""))
+        if dist < 0.13:
+            return uid
+
+        scored_candidates = [
+            (math.hypot(t.x - det.x, t.y - det.y), uid)
+            for uid in unmatched
+            if (t := self._tracked_trash[uid]).scored and t.trash_type == det.trash_type
+        ]
+        sdist, suid = min(scored_candidates, default=(math.inf, ""))
+        if sdist < 0.25:
+            return suid
+        if det_zone is not None:
+            same_zone = [
+                (math.hypot(t.x - det.x, t.y - det.y), uid)
+                for uid in unmatched
+                if (t := self._tracked_trash[uid]).scored
+                and t.trash_type == det.trash_type
+                and t.scored_zone == det_zone
+            ]
+            if same_zone:
+                return min(same_zone)[1]
+        return None
+
     async def _update_trash_and_scoring(self, now: float) -> None:
         self._last_trash_ts = now
         unmatched = set(self._tracked_trash)
-        moved = set()
+        moved_step: dict[str, float] = {}
         slots = self._fleet.all_slots()
+        jitter_m = self._config.game.move_jitter_m
+        min_push_m = self._config.game.min_push_distance_m
+
         for det in self._latest_trash:
             if any(s.pose.visible and self._body_distance(s.pose, det) < -0.006 for s in slots.values()):
                 continue
-            candidates = [
-                (math.hypot(t.x - det.x, t.y - det.y), uid)
-                for uid in unmatched
-                if (t := self._tracked_trash[uid]).trash_type == det.trash_type
-            ]
-            distance, uid = min(candidates, default=(math.inf, ""))
-            if distance < 0.13:
+            det_zone = self._detector.locate_footprint_zone(det.footprint, det.x, det.y)
+            uid = self._match_tracked_trash(det, det_zone, unmatched)
+            if uid is not None:
                 unmatched.remove(uid)
                 tr = self._tracked_trash[uid]
                 if now - tr.last_seen_ts > 0.3:
                     tr.settled_since = None
-                if math.hypot(det.x - tr.anchor_x, det.y - tr.anchor_y) > 0.004:
-                    moved.add(uid)
+                step_dist = math.hypot(det.x - tr.anchor_x, det.y - tr.anchor_y)
+                if step_dist > jitter_m:
+                    moved_step[uid] = step_dist
                     tr.last_moved_ts, tr.anchor_x, tr.anchor_y = now, det.x, det.y
                 tr.x, tr.y, tr.last_seen_ts = det.x, det.y, now
+                tr.footprint = det.footprint
+                tr.zone = det_zone
+                if tr.zone is None and not tr.pre_existing_in_zone:
+                    tr.entered_from_outside = True
             else:
                 uid = f"T{self._next_trash_uid}"
                 self._next_trash_uid += 1
+                in_zone_at_start = det_zone is not None
                 tr = TrackedTrash(
                     uid,
                     det.trash_type,
                     det.x,
                     det.y,
+                    zone=det_zone,
+                    footprint=det.footprint,
                     last_moved_ts=now,
                     last_seen_ts=now,
                     anchor_x=det.x,
                     anchor_y=det.y,
+                    entered_from_outside=not in_zone_at_start,
+                    pre_existing_in_zone=in_zone_at_start,
                 )
                 self._tracked_trash[uid] = tr
-            tr.zone = self._detector.locate_zone(tr.x, tr.y)
         # Keep settled/scored identities throughout the match, including short occlusions.
         for uid in unmatched:
             self._tracked_trash[uid].settled_since = None
@@ -513,26 +567,41 @@ class GameEngine:
             tr.nearby.difference_update(observed)
             tr.nearby.update(cid for cid, distance in observed.items() if distance <= 0.06)
             contacts = [cid for cid, distance in observed.items() if distance <= 0.025]
-            if contacts or uid in moved:
+            step_dist = moved_step.get(uid, 0.0)
+            if contacts or step_dist > 0.0:
                 tr.settled_since = None
             if len(contacts) > 1:
                 tr.last_pusher = ""  # ambiguous until a later unambiguous moving push
-            elif uid in moved and len(contacts) == 1:
+                tr.push_distance_by_car.clear()
+            elif step_dist > 0.0 and len(contacts) == 1:
                 cid = contacts[0]
-                tr.last_pusher = cid if slots[cid].penalty_state in ("NORMAL", "IMMUNE") else ""
-            elif uid in moved and not contacts:
+                if slots[cid].penalty_state in ("NORMAL", "IMMUNE"):
+                    pushed = tr.push_distance_by_car.get(cid, 0.0) + step_dist
+                    tr.push_distance_by_car[cid] = pushed
+                    if pushed + 1e-8 >= min_push_m:
+                        tr.last_pusher = cid
+                else:
+                    tr.last_pusher = ""
+                    tr.push_distance_by_car.pop(cid, None)
+            elif step_dist > 0.0 and not contacts:
                 # External motion cannot acquire a new owner; previous valid pushing identity remains.
                 pass
             pts = self._detector.zone_score(tr.trash_type, tr.zone)
             owner = slots.get(tr.last_pusher)
+            origin_ok = (
+                not self._config.game.require_origin_outside_zone
+                or (tr.entered_from_outside and not tr.pre_existing_in_zone)
+            )
             if (
                 not pts
+                or not origin_ok
                 or contacts
-                or uid in moved
+                or step_dist > 0.0
                 or owner is None
                 or owner.penalty_state not in ("NORMAL", "IMMUNE")
                 or not owner.pose.visible
                 or any(cid not in observed for cid in tr.nearby)
+                or any(s.online and not s.pose.visible for s in slots.values())
             ):
                 tr.settled_since = None
                 continue
@@ -540,7 +609,15 @@ class GameEngine:
                 tr.settled_since = now
             if now - tr.settled_since + 1e-8 < self._config.game.score_settle_s:
                 continue
+
+            event_id = f"{self._epoch}:{tr.uid}:{tr.zone}"
+            if event_id in self._scored_event_ids:
+                tr.scored = True
+                continue
+            self._scored_event_ids.add(event_id)
             tr.scored = True
+            tr.scored_ts = now
+            tr.scored_zone = tr.zone
             owner.score += pts
             attr = f"{tr.trash_type}_count"
             setattr(owner, attr, getattr(owner, attr) + 1)
@@ -551,6 +628,7 @@ class GameEngine:
             award = {"id": tr.uid, "trash_type": tr.trash_type, "zone": tr.zone, "points": pts}
             owner.recycle_awards.append(award)
             del owner.recycle_awards[:-16]
+            self._scored_records.append({**award, "event_id": event_id, "car_id": tr.last_pusher})
             self._spawn_bg(self._dog_bridge.legacy_recycle(tr.last_pusher, tier, pts))
             self._spawn_bg(
                 self._fleet.send_game_event(
@@ -665,11 +743,16 @@ class GameEngine:
             now = time.monotonic()
             pkt = await asyncio.to_thread(self._camera.read)
             if pkt is not None:
-                for cid, pose in self._tracker.track(pkt.color_bgr).items():
+                poses = self._tracker.track(pkt.color_bgr)
+                for cid, pose in poses.items():
                     self._fleet.update_pose(cid, pose)
-                self._latest_trash = (
-                    self._detector.detect_trash(pkt.color_bgr) if self._tracker.calibrated else []
-                )
+                if self._tracker.calibrated:
+                    excl = self._tracker.exclusion_polygons(poses)
+                    self._latest_trash = self._detector.detect_trash(
+                        pkt.color_bgr, excluded_polys=excl
+                    )
+                else:
+                    self._latest_trash = []
             else:
                 self._latest_trash = []
                 for slot in self._fleet.all_slots().values():

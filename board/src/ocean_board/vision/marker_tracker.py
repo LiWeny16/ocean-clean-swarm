@@ -35,6 +35,7 @@ class MarkerTracker:
         self._homography: np.ndarray | None = None
         self._frame_size: tuple[int, int] | None = None
         self._calibrated_at = 0.0
+        self._last_marker_quads: dict[int, np.ndarray] = {}
 
     def _detect(self, gray: np.ndarray) -> tuple[list[np.ndarray], np.ndarray | None]:
         if self._detector is not None:
@@ -83,6 +84,43 @@ class MarkerTracker:
             self._homography = transform
             self._calibrated_at = now
 
+    def exclusion_polygons(self, poses: dict[str, CarPoseSnapshot] | None = None) -> list[np.ndarray]:
+        """Return pixel polygons covering corner marker cards and visible car footprints."""
+        transform = self._homography
+        if transform is None:
+            return []
+        try:
+            inv = np.linalg.inv(transform)
+        except np.linalg.LinAlgError:
+            return []
+
+        polys: list[np.ndarray] = []
+        for mid in self._corner_ids:
+            quad = self._last_marker_quads.get(mid)
+            if quad is None:
+                continue
+            center = quad.mean(axis=0)
+            polys.append((center + (quad - center) * 2.4).astype(np.int32))
+
+        car_half = self._config.penalty.car_size_m / 2 + 0.008
+        for car_id, defn in self._config.cars.items():
+            quad = self._last_marker_quads.get(defn.marker_id)
+            if quad is not None:
+                center = quad.mean(axis=0)
+                polys.append((center + (quad - center) * 1.4).astype(np.int32))
+            if poses and (pose := poses.get(car_id)) and pose.visible:
+                ang = math.radians(pose.yaw_deg)
+                c, s = math.cos(ang), math.sin(ang)
+                local = np.array(
+                    [[-car_half, -car_half], [car_half, -car_half], [car_half, car_half], [-car_half, car_half]],
+                    dtype=np.float32,
+                )
+                rot = np.array([[c, s], [-s, c]], dtype=np.float32)
+                world_box = (local @ rot) + np.array([pose.x, pose.y], dtype=np.float32)
+                px_box = cv2.perspectiveTransform(world_box.reshape(1, -1, 2), inv)[0]
+                polys.append(px_box.astype(np.int32))
+        return polys
+
     def pixel_to_world(self, px: float, py: float, img_w: int, img_h: int) -> tuple[float, float]:
         if self._homography is None or (
             self._frame_size is not None and self._frame_size != (img_w, img_h)
@@ -105,6 +143,11 @@ class MarkerTracker:
 
         gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
         corners, ids = self._detect(gray)
+        self._last_marker_quads = (
+            {int(rid): pts[0].copy() for rid, pts in zip(ids.flatten(), corners)}
+            if ids is not None
+            else {}
+        )
         if ids is not None:
             self._update_homography(corners, ids, now)
 

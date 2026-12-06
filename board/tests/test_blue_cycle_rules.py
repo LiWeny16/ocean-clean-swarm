@@ -186,13 +186,12 @@ def test_trash_uses_marker_homography(cfg):
 
 async def push(e, kind="fishing_net", point=(1.54, 0.13), other=False):
     x, y = point
-    e._fleet.update_pose("A1", CarPoseSnapshot(x=x - 0.05, y=y, visible=True))
-    e._latest_trash = [TrashItem(kind, x - 0.01, y, 200)]
-    await e._update_trash_and_scoring(10)
-    if other:
-        e._fleet.update_pose("A2", CarPoseSnapshot(x=x + 0.05, y=y, visible=True))
-    e._latest_trash = [TrashItem(kind, x, y, 200)]
-    await e._update_trash_and_scoring(10.1)
+    for step, tx in enumerate((1.28, 1.36, 1.46, x)):
+        e._fleet.update_pose("A1", CarPoseSnapshot(x=tx - 0.05, y=y, visible=True))
+        if other and step == 3:
+            e._fleet.update_pose("A2", CarPoseSnapshot(x=tx + 0.05, y=y, visible=True))
+        e._latest_trash = [TrashItem(kind, tx, y, 200)]
+        await e._update_trash_and_scoring(10 + step * 0.05)
     for cid in ("A1", "A2"):
         e._fleet.update_pose(cid, CarPoseSnapshot(x=0.2, y=0.7, visible=True))
     await e._update_trash_and_scoring(10.2)
@@ -650,3 +649,98 @@ async def test_new_boarding_after_finish_opens_practice(engine):
     assert engine.match_state == "idle" and not fleet.get_slot("A1").locked
     assert fleet.lobby()["host_car"] == "A1"
     await hub.stop()
+
+
+async def test_partial_footprint_not_100_percent_in_zone_does_not_score(engine):
+    for step, tx in enumerate((1.28, 1.32, 1.36)):
+        engine._fleet.update_pose("A1", CarPoseSnapshot(x=tx - 0.05, y=0.64, visible=True))
+        fp = ((tx - 0.025, 0.62), (tx + 0.025, 0.62), (tx + 0.025, 0.66), (tx - 0.025, 0.66))
+        engine._latest_trash = [TrashItem("foam", tx, 0.64, 900, footprint=fp)]
+        await engine._update_trash_and_scoring(10.0 + step * 0.1)
+    engine._fleet.update_pose("A1", CarPoseSnapshot(x=0.2, y=0.7, visible=True))
+    for t in np.arange(10.3, 12.2, 0.1):
+        await engine._update_trash_and_scoring(float(t))
+    assert engine.scores["total"] == 0
+
+    engine._fleet.update_pose("A1", CarPoseSnapshot(x=1.36, y=0.64, visible=True))
+    fp_in = ((1.385, 0.62), (1.435, 0.62), (1.435, 0.66), (1.385, 0.66))
+    engine._latest_trash = [TrashItem("foam", 1.41, 0.64, 900, footprint=fp_in)]
+    await engine._update_trash_and_scoring(12.3)
+    engine._fleet.update_pose("A1", CarPoseSnapshot(x=0.2, y=0.7, visible=True))
+    for t in np.arange(12.4, 14.1, 0.1):
+        await engine._update_trash_and_scoring(float(t))
+    assert engine.scores["total"] == 2
+    assert engine._fleet.get_slot("A1").score == 2
+
+
+async def test_jitter_and_tiny_graze_do_not_steal_ownership(engine):
+    engine._fleet.update_pose("A2", CarPoseSnapshot(x=1.35, y=0.64, visible=True))
+    engine._latest_trash = [TrashItem("foam", 1.40, 0.64, 900)]
+    await engine._update_trash_and_scoring(1.0)
+    engine._latest_trash = [TrashItem("foam", 1.404, 0.64, 900)]
+    await engine._update_trash_and_scoring(1.1)
+    assert next(iter(engine._tracked_trash.values())).last_pusher == ""
+
+    await engine.reset_match()
+    engine._fleet.update_pose("A2", CarPoseSnapshot(x=0.2, y=0.7, visible=True))
+    await push(engine, "foam", (1.50, 0.64))
+    engine._fleet.update_pose("A2", CarPoseSnapshot(x=1.45, y=0.64, visible=True))
+    engine._latest_trash = [TrashItem("foam", 1.51, 0.64, 900)]
+    await engine._update_trash_and_scoring(10.3)
+    engine._fleet.update_pose("A2", CarPoseSnapshot(x=0.2, y=0.7, visible=True))
+    for t in np.arange(10.4, 12.1, 0.1):
+        await engine._update_trash_and_scoring(float(t))
+    assert engine._fleet.get_slot("A1").score == 2
+    assert engine._fleet.get_slot("A2").score == 0
+
+
+async def test_pre_existing_in_zone_and_anti_replay_block_duplicate_scoring(engine):
+    engine._fleet.update_pose("A1", CarPoseSnapshot(x=1.45, y=0.64, visible=True))
+    engine._latest_trash = [TrashItem("foam", 1.50, 0.64, 900)]
+    await engine._update_trash_and_scoring(5.0)
+    engine._latest_trash = [TrashItem("foam", 1.54, 0.64, 900)]
+    await engine._update_trash_and_scoring(5.1)
+    engine._fleet.update_pose("A1", CarPoseSnapshot(x=0.2, y=0.7, visible=True))
+    for t in np.arange(5.2, 7.0, 0.1):
+        await engine._update_trash_and_scoring(float(t))
+    assert engine.scores["total"] == 0
+
+    await engine.reset_match()
+    await push(engine, "foam", (1.42, 0.64))
+    for t in np.arange(10.3, 11.9, 0.1):
+        await engine._update_trash_and_scoring(float(t))
+    assert engine.scores["total"] == 2
+    assert len(engine._scored_event_ids) == 1
+
+    engine._fleet.update_pose("A1", CarPoseSnapshot(x=1.57, y=0.64, visible=True))
+    engine._latest_trash = [TrashItem("foam", 1.62, 0.64, 900)]
+    await engine._update_trash_and_scoring(12.0)
+    engine._fleet.update_pose("A1", CarPoseSnapshot(x=0.2, y=0.7, visible=True))
+    for t in np.arange(12.1, 14.0, 0.1):
+        await engine._update_trash_and_scoring(float(t))
+    assert engine.scores["total"] == 2
+    assert len(engine._tracked_trash) == 1
+
+
+def test_real_prop_detector_separates_foam_cap_net_and_ignores_green_mat(cfg):
+    import cv2
+
+    cfg.camera.backend = "opencv"
+    cfg.camera.detector_profile = "real"
+    t = MarkerTracker(cfg)
+    t._homography = np.array([[0.0014, 0, 0.0], [0, -0.00125, 0.90], [0, 0, 1.0]])
+    d = FieldDetector(cfg, t.pixel_to_world)
+
+    img = np.full((720, 1280, 3), (150, 120, 50), dtype=np.uint8)
+    cv2.rectangle(img, (960, 80), (1220, 320), (110, 170, 178), -1)
+    cv2.rectangle(img, (1040, 160), (1085, 200), (215, 225, 240), -1)
+    cv2.circle(img, (400, 300), 16, (215, 220, 230), -1)
+    cv2.circle(img, (400, 300), 5, (85, 165, 75), -1)
+    cv2.circle(img, (360, 520), 17, (110, 180, 185), -1)
+
+    found = d.detect_trash(img)
+    kinds = sorted(item.trash_type for item in found)
+    assert kinds == ["bottle_cap", "fishing_net", "foam"]
+    foam_item = next(i for i in found if i.trash_type == "foam")
+    assert foam_item.zone == "A_top"
+    assert foam_item.potential_points == 2
