@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ocean_board.config import AppConfig, CarRole
-from ocean_board.game.ai_bot import AIBotController
+from ocean_board.game.ai_bot import AIBotController, AreaPatrol
 from ocean_board.hub.arm_bridge import ArmBridge
 from ocean_board.hub.dog_bridge import DogBridge
 from ocean_board.hub.fleet_manager import FleetManager
@@ -78,6 +78,7 @@ class GameEngine:
         self.last_error = ""
         self._ai_pending: dict[str, tuple] = {}
         self._ai_requested: dict[str, float] = {}
+        self._patrols: dict[str, tuple[int, int, AreaPatrol]] = {}
 
     def _spawn_bg(self, coro: Any) -> None:
         task = asyncio.create_task(coro)
@@ -553,6 +554,7 @@ class GameEngine:
             pending = self._ai_pending.get(cid)
             role = slot.control_role
             if role == "player" or not slot.online:
+                self._patrols.pop(cid, None)
                 if pending is not None:
                     task = self._ai_pending.pop(cid)[0]
                     if task.done() and not task.cancelled():
@@ -585,6 +587,7 @@ class GameEngine:
             if self.match_state != "running":
                 continue
             if not slot.pose.visible:
+                self._patrols.pop(cid, None)
                 stale = self._ai_pending.pop(cid, None)
                 if stale is not None:
                     stale[0].cancel()
@@ -604,6 +607,14 @@ class GameEngine:
                 if not t.scored and t.last_seen_ts == self._last_trash_ts
             ]
             origin = slot.pose.model_copy(deep=True)
+            patrol = None
+            settings = self._config.cars[cid].patrol
+            if settings is not None:
+                session = self._patrols.get(cid)
+                if session is None or session[:2] != (self._epoch, slot.control_epoch):
+                    session = self._epoch, slot.control_epoch, AreaPatrol(self._ai_bot.patrol_grid, settings)
+                    self._patrols[cid] = session
+                patrol = session[2]
             task = asyncio.create_task(
                 asyncio.to_thread(
                     self._ai_bot.compute_motion,
@@ -613,6 +624,7 @@ class GameEngine:
                     trash,
                     self.match_remaining_s,
                     occupied,
+                    patrol,
                 )
             )
             self._ai_pending[cid] = (task, self._epoch, slot.control_epoch, origin, slot.penalty_state, now)

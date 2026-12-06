@@ -37,6 +37,8 @@ cars:
   A1:
     role: "player"
     marker_id: 1
+    # 蓝车车头相对顶码的现场标定；玩家领车时交回手动控制。
+    patrol: {roof_yaw_offset_deg: 92, turn_sign: 1, throttle: 0.38}
     mac: ""
   A2:
     role: "player"

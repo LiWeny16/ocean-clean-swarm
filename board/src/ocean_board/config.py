@@ -90,11 +90,18 @@ class TrashTypeConfig(BaseModel):
     points: int = Field(gt=0)
 
 
+class PatrolConfig(BaseModel):
+    roof_yaw_offset_deg: FiniteFloat = 0.0
+    turn_sign: Literal[-1, 1] = -1
+    throttle: float = Field(default=0.38, gt=0, le=1)
+
+
 class CarDefinition(BaseModel):
     role: CarRole = "player"
     marker_id: int
     mac: str = ""
     spawn: tuple[float, float] = (0.1, 0.69)
+    patrol: PatrolConfig | None = None
 
 
 class ArmConfig(BaseModel):
