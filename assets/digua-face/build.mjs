@@ -3,7 +3,7 @@ import { cubicBezier } from "motion";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { accents, easing, expressions, eyeStroke, red, transitionMs, viewport } from "./expressions.mjs";
+import { accents, background, easing, expressions, eyeStroke, ink, transitionMs, viewport } from "./expressions.mjs";
 
 const root = new URL("../../", import.meta.url);
 const templates = new URL("./", import.meta.url);
@@ -13,7 +13,7 @@ const list = (values) => values.join(", ");
 const hex = (color) => color.toString(16).padStart(6, "0");
 
 const paintedPoints = accents.map(({ stroke, points }) => [stroke, points]);
-for (const [name, { frames }] of entries) {
+for (const [name, frames] of entries) {
   let previous = -1;
   for (const [time, pose] of frames) {
     if (!Number.isInteger(time) || time <= previous || time > 65535) {
@@ -27,7 +27,7 @@ for (const [name, { frames }] of entries) {
   }
 }
 
-// Only this rectangle needs invalidating on the LCD when the palette is stable.
+// Only this rectangle needs invalidating while the face animates on the LCD.
 const bounds = paintedPoints.reduce((box, [stroke, points]) => {
   const pad = Math.ceil(stroke / 2) + 2;
   for (let i = 0; i < points.length; i += 2) {
@@ -57,7 +57,8 @@ namespace digua_face {
 
 inline constexpr int kViewport = ${viewport};
 inline constexpr int kEyeStroke = ${eyeStroke};
-inline constexpr uint32_t kRed = 0x${hex(red)};
+inline constexpr uint32_t kBackground = 0x${hex(background)};
+inline constexpr uint32_t kInk = 0x${hex(ink)};
 inline constexpr uint32_t kTransitionMs = ${transitionMs};
 inline constexpr int kPoseSize = ${poseSize};
 inline constexpr int kPaintBounds[] = {${list(bounds)}};
@@ -83,17 +84,16 @@ struct Keyframe {
 
 struct Expression {
     std::string_view name;
-    uint32_t color;
     const Keyframe* frames;
     size_t count;
 };
 
-${entries.map(([name, { frames }]) => `inline constexpr Keyframe k_${name}[] = {
+${entries.map(([name, frames]) => `inline constexpr Keyframe k_${name}[] = {
 ${frames.map(([time, pose]) => `    {${time}, {${list(pose)}}},`).join("\n")}
 };`).join("\n\n")}
 
 inline constexpr Expression kExpressions[] = {
-${entries.map(([name, { color, frames }]) => `    {"${name}", 0x${hex(color)}, k_${name}, ${frames.length}},`).join("\n")}
+${entries.map(([name, frames]) => `    {"${name}", k_${name}, ${frames.length}},`).join("\n")}
 };
 
 }  // namespace digua_face
@@ -122,10 +122,10 @@ for (const name of packages) {
 }
 
 const template = await readFile(new URL("face.html", templates), "utf8");
-const initial = expressions.neutral.frames[0][1];
+const initial = expressions.neutral[0][1];
 const svg = `<svg viewBox="0 0 ${viewport} ${viewport}" aria-hidden="true">
-  <circle id="screen" cx="${viewport / 2}" cy="${viewport / 2}" r="${viewport / 2}" fill="#${hex(red)}" />
-  <g fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round">
+  <circle id="screen" cx="${viewport / 2}" cy="${viewport / 2}" r="${viewport / 2}" fill="#${hex(background)}" />
+  <g fill="none" stroke="#${hex(ink)}" stroke-linecap="round" stroke-linejoin="round">
     <polyline class="eye" points="${initial.slice(0, 6).join(" ")}" stroke-width="${eyeStroke}" />
     <polyline class="eye" points="${initial.slice(6, 12).join(" ")}" stroke-width="${eyeStroke}" />
 ${accents.map(({ points, stroke }) => `    <polyline class="accent" points="${points.join(" ")}" stroke-width="${stroke}" opacity="0" />`).join("\n")}

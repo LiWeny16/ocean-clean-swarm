@@ -736,8 +736,8 @@ void LcdDisplay::SetupUI() {
 #else
     constexpr bool use_digua_face = false;
 #endif
-    const auto background = use_digua_face ? lv_color_hex(digua_face::kRed) : current_theme_.background;
-    const auto text_color = use_digua_face ? lv_color_white() : current_theme_.text;
+    const auto background = use_digua_face ? lv_color_hex(digua_face::kBackground) : current_theme_.background;
+    const auto text_color = use_digua_face ? lv_color_hex(digua_face::kInk) : current_theme_.text;
     auto screen = lv_screen_active();
     lv_obj_set_style_text_font(screen, fonts_.text_font, 0);
     lv_obj_set_style_text_color(screen, text_color, 0);

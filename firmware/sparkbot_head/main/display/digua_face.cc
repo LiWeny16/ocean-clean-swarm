@@ -33,7 +33,7 @@ const Expression* FindExpression(const char* emotion) {
 }  // namespace
 
 DiguaFace::DiguaFace(lv_obj_t* parent, int viewport_pixels)
-    : parent_(parent), drawing_(lv_obj_create(parent)),
+    : drawing_(lv_obj_create(parent)),
       scale_(static_cast<float>(viewport_pixels) / kViewport), started_ms_(NowMs()) {
     lv_obj_remove_style_all(drawing_);
     lv_obj_remove_flag(drawing_, LV_OBJ_FLAG_SCROLLABLE);
@@ -63,7 +63,6 @@ void DiguaFace::SetEmotion(const char* emotion) {
     expression_ = next;
     started_ms_ = NowMs();
     from_ = displayed_;
-    from_color_ = displayed_color_;
     if (timer_ == nullptr) Render(started_ms_ + kTransitionMs);
 }
 
@@ -73,7 +72,6 @@ void DiguaFace::SetVisible(bool visible) {
 
     if (visible) {
         from_ = displayed_;
-        from_color_ = displayed_color_;
         started_ms_ = NowMs();
         lv_obj_remove_flag(drawing_, LV_OBJ_FLAG_HIDDEN);
         if (timer_ != nullptr) lv_timer_resume(timer_);
@@ -111,12 +109,6 @@ void DiguaFace::Render(uint64_t now_ms) {
         displayed_[i] = value;
     }
     if (changed) lv_obj_invalidate(drawing_);
-
-    const auto color = lv_color_mix(lv_color_hex(expression_->color), from_color_, std::lround(255 * blend));
-    if (!lv_color_eq(displayed_color_, color)) {
-        displayed_color_ = color;
-        lv_obj_set_style_bg_color(parent_, color, 0);
-    }
 }
 
 void DiguaFace::Draw(lv_layer_t* layer) const {
@@ -128,7 +120,7 @@ void DiguaFace::Draw(lv_layer_t* layer) const {
         lv_draw_line_dsc_t line;
         lv_draw_line_dsc_init(&line);
         line.width = Scale(width);
-        line.color = lv_color_white();
+        line.color = lv_color_hex(kInk);
         line.opa = opacity;
         line.round_start = true;
         line.round_end = true;

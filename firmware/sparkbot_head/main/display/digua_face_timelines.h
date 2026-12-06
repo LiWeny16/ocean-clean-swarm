@@ -10,7 +10,8 @@ namespace digua_face {
 
 inline constexpr int kViewport = 240;
 inline constexpr int kEyeStroke = 22;
-inline constexpr uint32_t kRed = 0xea2200;
+inline constexpr uint32_t kBackground = 0xffffff;
+inline constexpr uint32_t kInk = 0x18222e;
 inline constexpr uint32_t kTransitionMs = 320;
 inline constexpr int kPoseSize = 15;
 inline constexpr int kPaintBounds[] = {38, 53, 194, 195};
@@ -45,7 +46,6 @@ struct Keyframe {
 
 struct Expression {
     std::string_view name;
-    uint32_t color;
     const Keyframe* frames;
     size_t count;
 };
@@ -223,27 +223,27 @@ inline constexpr Keyframe k_confused[] = {
 };
 
 inline constexpr Expression kExpressions[] = {
-    {"neutral", 0xea2200, k_neutral, 8},
-    {"happy", 0xea2200, k_happy, 5},
-    {"laughing", 0xf03912, k_laughing, 7},
-    {"funny", 0xea2200, k_funny, 5},
-    {"sad", 0xbc301a, k_sad, 5},
-    {"angry", 0xb80000, k_angry, 5},
-    {"crying", 0xbd301d, k_crying, 5},
-    {"loving", 0xf13318, k_loving, 4},
-    {"embarrassed", 0xe34e19, k_embarrassed, 5},
-    {"surprised", 0xea2200, k_surprised, 5},
-    {"shocked", 0xb80000, k_shocked, 5},
-    {"thinking", 0xea2200, k_thinking, 6},
-    {"winking", 0xea2200, k_winking, 5},
-    {"cool", 0xea2200, k_cool, 7},
-    {"relaxed", 0xd1331c, k_relaxed, 5},
-    {"delicious", 0xea2200, k_delicious, 5},
-    {"kissy", 0xe53123, k_kissy, 4},
-    {"confident", 0xea2200, k_confident, 5},
-    {"sleepy", 0xb92e1a, k_sleepy, 4},
-    {"silly", 0xea2200, k_silly, 5},
-    {"confused", 0xea2200, k_confused, 4},
+    {"neutral", k_neutral, 8},
+    {"happy", k_happy, 5},
+    {"laughing", k_laughing, 7},
+    {"funny", k_funny, 5},
+    {"sad", k_sad, 5},
+    {"angry", k_angry, 5},
+    {"crying", k_crying, 5},
+    {"loving", k_loving, 4},
+    {"embarrassed", k_embarrassed, 5},
+    {"surprised", k_surprised, 5},
+    {"shocked", k_shocked, 5},
+    {"thinking", k_thinking, 6},
+    {"winking", k_winking, 5},
+    {"cool", k_cool, 7},
+    {"relaxed", k_relaxed, 5},
+    {"delicious", k_delicious, 5},
+    {"kissy", k_kissy, 4},
+    {"confident", k_confident, 5},
+    {"sleepy", k_sleepy, 4},
+    {"silly", k_silly, 5},
+    {"confused", k_confused, 4},
 };
 
 }  // namespace digua_face

@@ -3,50 +3,43 @@ import { easing, expressions, transitionMs } from "./expressions.mjs";
 
 const ease = cubicBezier(...easing);
 const media = matchMedia("(prefers-reduced-motion: reduce)");
-const screen = document.querySelector("#screen");
 const eyes = [...document.querySelectorAll(".eye")];
 const marks = [...document.querySelectorAll(".accent")];
-const channels = (color) => [(color >> 16) & 255, (color >> 8) & 255, color & 255];
 
 let clip = expressions.neutral;
 let clipName = "neutral";
-let currentPose = clip.frames[0][1];
-let currentColor = channels(clip.color);
-let clipColor = currentColor;
+let currentPose = clip[0][1];
 let fromPose = currentPose;
-let fromColor = currentColor;
 let startedAt = performance.now();
 let blending = false;
 let running = false;
 let requestedMotion = true;
 let systemReducedMotion = false;
 
-function paint(pose, color) {
+function paint(pose) {
   eyes.forEach((eye, index) => {
     const start = index * 6;
     eye.setAttribute("points", pose.slice(start, start + 6).map((value) => value.toFixed(2)).join(" "));
   });
   marks.forEach((mark, index) => mark.setAttribute("opacity", pose[12 + index] / 100));
-  screen.setAttribute("fill", `rgb(${color.map(Math.round).join(",")})`);
   currentPose = pose;
-  currentColor = color;
 }
 
 function render({ timestamp }) {
   const elapsed = Math.max(0, timestamp - startedAt);
-  const frames = clip.frames;
-  const time = elapsed % frames[frames.length - 1][0];
-  const toIndex = frames.findIndex(([ms]) => ms > time);
-  const [fromMs, first] = frames[toIndex - 1];
-  const [toMs, last] = frames[toIndex];
+  const time = elapsed % clip[clip.length - 1][0];
+  const toIndex = clip.findIndex(([ms]) => ms > time);
+  const [fromMs, first] = clip[toIndex - 1];
+  const [toMs, last] = clip[toIndex];
   const progress = ease((time - fromMs) / (toMs - fromMs));
   const pose = first.map((value, i) => mix(value, last[i], progress));
   blending = blending && elapsed < transitionMs;
-  const amount = blending ? ease(elapsed / transitionMs) : 1;
-  paint(
-    blending ? pose.map((value, i) => mix(fromPose[i], value, amount)) : pose,
-    blending ? clipColor.map((value, i) => mix(fromColor[i], value, amount)) : clipColor,
-  );
+  if (blending) {
+    const amount = ease(elapsed / transitionMs);
+    paint(pose.map((value, i) => mix(fromPose[i], value, amount)));
+  } else {
+    paint(pose);
+  }
 }
 
 function setFace(name, play, reduced, snap = false) {
@@ -59,14 +52,12 @@ function setFace(name, play, reduced, snap = false) {
 
   if (next !== clip || snap || (shouldRun && !running)) {
     fromPose = currentPose;
-    fromColor = currentColor;
     clip = next;
     clipName = name;
-    clipColor = channels(clip.color);
     startedAt = performance.now();
     blending = !snap && !still;
   }
-  if (snap || still) paint(clip.frames[0][1], clipColor);
+  if (snap || still) paint(clip[0][1]);
   if (shouldRun !== running) {
     if (shouldRun) frame.render(render, true);
     else cancelFrame(render);
@@ -106,7 +97,7 @@ if (location.hostname !== "digua-face.invalid") {
     play.textContent = "连续播放";
   }
   function advance() {
-    const frames = expressions[select.value].frames;
+    const frames = expressions[select.value];
     autoplay = setTimeout(() => {
       select.selectedIndex = (select.selectedIndex + 1) % names.length;
       setFace(select.value, true, false);

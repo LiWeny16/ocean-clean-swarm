@@ -21,7 +21,6 @@ private:
     void Render(uint64_t now_ms);
     int Scale(float value) const;
 
-    lv_obj_t* parent_;
     lv_obj_t* drawing_;
     lv_timer_t* timer_;
     float scale_;
@@ -29,6 +28,4 @@ private:
     uint64_t started_ms_;
     Pose displayed_{};
     Pose from_{};
-    lv_color_t displayed_color_ = lv_color_hex(digua_face::kRed);
-    lv_color_t from_color_ = displayed_color_;
 };
