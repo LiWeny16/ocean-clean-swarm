@@ -1,0 +1,18 @@
+#!/bin/sh
+# Set the clock from the Date header of a plain-HTTP site. The X5 has no RTC battery and
+# the venue WiFi blocks NTP, so after every power cycle the clock is back at 2000-01-01.
+# Added by Moonfall 2026-12-06.
+for i in $(seq 1 30); do
+  for u in http://www.baidu.com http://www.qq.com http://connectivitycheck.gstatic.com/generate_204; do
+    d=$(curl -sI -m 5 "$u" 2>/dev/null | tr -d '\r' | sed -n 's/^[Dd]ate: //p' | head -1)
+    if [ -n "$d" ]; then
+      t=$(date -d "$d" +%s 2>/dev/null) || continue
+      [ "$t" -gt 1764547200 ] || continue          # sanity: after 2025-12-01
+      now=$(date +%s); diff=$((t - now)); [ $diff -lt 0 ] && diff=$((-diff))
+      if [ $diff -gt 5 ]; then date -s "@$t" >/dev/null && hwclock -w 2>/dev/null; echo "clock set from $u: $(date)"; else echo "clock ok ($(date))"; fi
+      exit 0
+    fi
+  done
+  sleep 4
+done
+echo "no time source reachable"; exit 1
