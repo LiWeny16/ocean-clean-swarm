@@ -27,6 +27,7 @@ from rclpy.qos import (
 from software_msgs.msg import LocomotionStatus
 from speech_msgs.srv import VolumeControl
 import websockets
+from model_commentary import ModelCommentary
 
 logger = logging.getLogger("vbot_worker")
 
@@ -58,6 +59,7 @@ class VbotRosBridge(Node):
         self.create_subscription(LocomotionStatus, "/locomotion/status", self._on_loco, loco_qos)
 
         self.vol_cli = self.create_client(VolumeControl, "/volume_control")
+        self.commentary = ModelCommentary.load()
         self.speak_cli = self.create_client(SetSpeak, "/set_speak")
         self.emotion_cli = self.create_client(PlayEmotion, "/display_node/play_emotion")
         self.light_cli = self.create_client(LightControl, "/light_node/control")
@@ -159,6 +161,12 @@ class VbotRosBridge(Node):
             self.play_emotion(emotion_mode, f"{req_id}_emo", duration_ms=3500)
             if text:
                 self.speak(text, f"{req_id}_tts")
+                if self.commentary:
+                    self.commentary.after_speech(
+                        str(cmd.get("event", "")),
+                        text,
+                        lambda remark: self.speak(remark, f"{req_id}_commentary"),
+                    )
 
             if motion == "nod":
                 self._move_head(0.24, 0.0, f"{req_id}_h1", 300)
@@ -244,6 +252,8 @@ def main() -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        if node.commentary:
+            node.commentary.close()
         node.destroy_node()
         rclpy.shutdown()
 

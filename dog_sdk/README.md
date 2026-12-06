@@ -18,3 +18,9 @@ uv run --with paramiko python ../dog_sdk/deploy_to_dog.py
 cd /userdata/vbot/dog_sdk
 bash run_vbot.sh --hub ws://192.168.1.117:8765/ws/dog
 ```
+
+## 模型解说
+
+在机器狗的 `dog_sdk` 目录中放置权限为 `0600` 的 `commentary.local.json`。配置包含 OpenAI 兼容的 HTTPS `base_url`、模型 ID `model` 和访问密钥 `api_key`。部署脚本保留本机这份配置。运行 `python3 model_commentary.py` 可以只验证模型返回的点评文字。
+
+配置生效后，机器狗先播报裁判原文，再为开赛、加油、得分、触险或完赛补一句简短点评。模型只收到比赛事件类型。它的回复作为语音合成输入。超时、连续来事件或返回格式有误时，裁判播报继续正常工作。
