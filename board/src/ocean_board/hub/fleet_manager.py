@@ -53,6 +53,7 @@ class CarSlot:
 
     # 《蓝色循环》 competition state per car
     score: int = 0
+    recycle_awards: list[dict] = field(default_factory=list)
     foam_count: int = 0
     fishing_net_count: int = 0
     bottle_cap_count: int = 0
@@ -109,6 +110,7 @@ class FleetManager:
     def reset_match_stats(self) -> None:
         for slot in self._slots.values():
             slot.score = 0
+            slot.recycle_awards.clear()
             slot.foam_count = 0
             slot.fishing_net_count = 0
             slot.bottle_cap_count = 0
@@ -409,6 +411,7 @@ class FleetManager:
                 "speed_cap": slot.speed_cap,
                 "penalty_remaining_s": round(max(0, slot.penalty_until_ts - time.monotonic()), 1) if slot.penalty_state == "PENALTY" else 0.0,
                 "score": slot.score,
+                "recycle_awards": list(slot.recycle_awards),
                 "foam_count": slot.foam_count,
                 "fishing_net_count": slot.fishing_net_count,
                 "bottle_cap_count": slot.bottle_cap_count,

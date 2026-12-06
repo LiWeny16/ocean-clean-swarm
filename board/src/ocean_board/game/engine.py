@@ -5,7 +5,7 @@ import logging
 import math
 import random
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from ocean_board.config import AppConfig, CarRole
@@ -35,6 +35,7 @@ class TrackedTrash:
     last_seen_ts: float = 0.0
     anchor_x: float = 0.0
     anchor_y: float = 0.0
+    nearby: set[str] = field(default_factory=set)
 
 
 class GameEngine:
@@ -436,7 +437,7 @@ class GameEngine:
                 else:
                     slot.safe_exit_ts = None
 
-    def _contact(self, pose, trash) -> bool:
+    def _body_distance(self, pose, trash) -> float:
         angle = math.radians(pose.yaw_deg)
         dx, dy = trash.x - pose.x, trash.y - pose.y
         u, v = (
@@ -444,13 +445,17 @@ class GameEngine:
             -dx * math.sin(angle) + dy * math.cos(angle),
         )
         half = self._config.penalty.car_size_m / 2
-        return math.hypot(max(0, abs(u) - half), max(0, abs(v) - half)) <= 0.025
+        a, b = abs(u) - half, abs(v) - half
+        return math.hypot(max(0, a), max(0, b)) + min(0, max(a, b))
 
     async def _update_trash_and_scoring(self, now: float) -> None:
         self._last_trash_ts = now
         unmatched = set(self._tracked_trash)
         moved = set()
+        slots = self._fleet.all_slots()
         for det in self._latest_trash:
+            if any(s.pose.visible and self._body_distance(s.pose, det) < -0.006 for s in slots.values()):
+                continue
             candidates = [
                 (math.hypot(t.x - det.x, t.y - det.y), uid)
                 for uid in unmatched
@@ -484,15 +489,14 @@ class GameEngine:
         # Keep settled/scored identities throughout the match, including short occlusions.
         for uid in unmatched:
             self._tracked_trash[uid].settled_since = None
-        slots = self._fleet.all_slots()
         for uid, tr in self._tracked_trash.items():
             if tr.scored or tr.last_seen_ts != now:
                 continue
-            contacts = [
-                cid
-                for cid, s in slots.items()
-                if s.pose.visible and self._contact(s.pose, tr)
-            ]
+            observed = {cid: self._body_distance(s.pose, tr) for cid, s in slots.items() if s.pose.visible}
+            # A hidden vehicle last seen beside THIS prop makes detachment uncertain.
+            tr.nearby.difference_update(observed)
+            tr.nearby.update(cid for cid, distance in observed.items() if distance <= 0.06)
+            contacts = [cid for cid, distance in observed.items() if distance <= 0.025]
             if contacts or uid in moved:
                 tr.settled_since = None
             if len(contacts) > 1:
@@ -512,7 +516,7 @@ class GameEngine:
                 or owner is None
                 or owner.penalty_state != "NORMAL"
                 or not owner.pose.visible
-                or any(s.online and not s.pose.visible for s in slots.values())
+                or any(cid not in observed for cid in tr.nearby)
             ):
                 tr.settled_since = None
                 continue
@@ -528,6 +532,10 @@ class GameEngine:
             self.scores[tier] += pts
             self.scores["total"] += pts
             self.recycled_counts[tr.trash_type] += 1
+            award = {"id": tr.uid, "trash_type": tr.trash_type, "zone": tr.zone, "points": pts}
+            owner.recycle_awards.append(award)
+            del owner.recycle_awards[:-16]
+            self._spawn_bg(self._dog_bridge.legacy_recycle(tr.last_pusher, tier, pts))
             self._spawn_bg(
                 self._fleet.send_game_event(
                     tr.last_pusher, "scored", message=f"+{pts} ({tier})"

@@ -154,6 +154,11 @@ class DogBridge:
             logger.warning("Failed sending reaction to dog: %s", exc)
             return False
 
+    async def legacy_recycle(self, car_id: str, label: str, points: int) -> None:
+        # The current arena host reads the same awards as the phones.
+        if not self._host_control:
+            await self.react("scored", text=f"{car_id} 分类成功，投进{label}区，加{points}分！")
+
     async def _send_control(self, action: str) -> bool:
         if self._ws is None or not self._host_control:
             return False

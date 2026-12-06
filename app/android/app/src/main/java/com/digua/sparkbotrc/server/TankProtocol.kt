@@ -152,6 +152,24 @@ object TankProtocol {
     )
 
     @Serializable
+    data class RecycleAward(
+        val id: String,
+        @SerialName("trash_type") val trashType: String,
+        val zone: String,
+        val points: Int
+    ) {
+        fun caption(): String {
+            val name = when (trashType) {
+                "foam" -> "泡沫"
+                "bottle_cap" -> "瓶盖"
+                "fishing_net" -> "渔网"
+                else -> "垃圾"
+            }
+            return "$name → ${zone.substringBefore('_')} 区  +${points}分"
+        }
+    }
+
+    @Serializable
     data class ArenaCarSnapshot(
         val role: String = "player",
         val online: Boolean = false,
@@ -166,6 +184,7 @@ object TankProtocol {
         @SerialName("penalty_state") val penaltyState: String = "NORMAL",
         @SerialName("speed_cap") val speedCap: Float = 1.0f,
         val score: Int = 0,
+        @SerialName("recycle_awards") val recycleAwards: List<RecycleAward> = emptyList(),
         @SerialName("foam_count") val foamCount: Int = 0,
         @SerialName("bottle_cap_count") val bottleCapCount: Int = 0,
         @SerialName("fishing_net_count") val fishingNetCount: Int = 0,

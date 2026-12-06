@@ -248,6 +248,13 @@ def match_cues(previous: dict | None, current: dict) -> list[Cue]:
         delta = _points(current, car) - _points(previous, car)
         if delta <= 0:
             continue
+        seen = {a["id"] for a in before[car].get("recycle_awards", []) if "id" in a}
+        awards = [a for a in now[car].get("recycle_awards", []) if a.get("id") not in seen]
+        names = {key.removesuffix("_count"): name for key, name in _TRASH_COUNTS}
+        if awards and all(a.get("trash_type") in names and a.get("zone") and a.get("points", 0) > 0 for a in awards):
+            deliveries = "，".join(f"{names[a['trash_type']]}送到{a['zone'][0]}区，加{a['points']}分" for a in awards)
+            awarded.append(f"{_NUMBER[car]}把{deliveries}，现在{_points(current, car)}分")
+            continue
         kinds = [name for key, name in _TRASH_COUNTS
                  if now.get(car, {}).get(key, 0) > before.get(car, {}).get(key, 0)]
         prop = f"回收{'和'.join(kinds)}" if kinds else "得分"

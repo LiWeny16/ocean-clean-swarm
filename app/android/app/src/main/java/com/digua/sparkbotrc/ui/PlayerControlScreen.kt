@@ -33,7 +33,15 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.digua.sparkbotrc.server.ArenaMapFrame
 import com.digua.sparkbotrc.server.TankProtocol
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.delay
 import kotlin.math.ceil
+
+internal fun recycleCaption(previous: TankProtocol.ArenaCarSnapshot?, car: TankProtocol.ArenaCarSnapshot): String? {
+    if (previous == null || car.score <= previous.score) return null
+    val seen = previous.recycleAwards.map { it.id }.toSet()
+    val awards = car.recycleAwards.filter { it.id !in seen }
+    return awards.joinToString("  ·  ") { it.caption() }.ifEmpty { "分类成功  +${car.score - previous.score}分" }
+}
 
 /** Landscape cockpit with two-thumb controls and the live arena map between them. */
 @Composable
@@ -90,6 +98,30 @@ fun PlayerControlScreen(
     val enabled = resumed && !menuOpen && connected && TankProtocol.permitsManualDrive(matchState) &&
         car?.online == true && !car.locked && car.penaltyState != "PENALTY"
     LaunchedEffect(enabled, carId) { if (!enabled) stopControls() }
+    val context = LocalContext.current
+    val active = resumed && connected && car != null && matchState == "running"
+    var prior by remember(carId, active) { mutableStateOf(car) }
+    var reward by remember(carId, active) { mutableStateOf<String?>(null) }
+    LaunchedEffect(carId, active, car?.score, car?.penaltyState, car?.recycleAwards) {
+        if (active && car != null) {
+            val previous = prior
+            if (previous != null && car.penaltyState == "PENALTY" && previous.penaltyState != "PENALTY") {
+                GameHaptics.penaltyAlert(context)
+            }
+            val earned = recycleCaption(previous, car)
+            if (earned != null) {
+                reward = earned
+                GameHaptics.recycleSuccess(context)
+            }
+        }
+        prior = car
+    }
+    LaunchedEffect(reward, car?.score) {
+        if (reward != null) {
+            delay(2200)
+            reward = null
+        }
+    }
     BackHandler { stopControls(); onBack() }
 
     Box(Modifier.fillMaxSize().testTag("player-screen")) {
@@ -112,7 +144,12 @@ fun PlayerControlScreen(
                     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center) {
                         ScorePanel(car?.score ?: 0, compact)
-                        StatsRow(car, compact)
+                        if (reward == null) StatsRow(car, compact) else {
+                            Text(reward.orEmpty(), color = OceanUi.Ink, fontWeight = FontWeight.Bold,
+                                fontSize = if (compact) 14.sp else 16.sp, maxLines = 1,
+                                modifier = Modifier.background(OceanUi.Foam, CircleShape)
+                                    .padding(horizontal = 16.dp, vertical = 3.dp))
+                        }
                         Spacer(Modifier.height(4.dp))
                         PenaltyStateBanner(connected, matchState, car, compact)
                     }

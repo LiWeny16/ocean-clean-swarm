@@ -232,6 +232,10 @@ v2 不兼容旧垃圾枚举和倍率：删除 `plastic/net/bonus`、`multiplier`
 }
 ```
   内置事件预设：`welcome`（欢迎）、`cheer` / `scored`（欢呼夸奖）、`victory`（全员胜利）、`sad` / `penalty`（伤心/扣分）、`taunt`（轻微嘲讽摇头）。
+### 分类结算与玩家反馈
+
+每辆车的 `arena_state.cars[car_id].recycle_awards` 保留本局最近 16 次已结算回收。每项含 `id`（例如 `T7`）、`trash_type`、`zone`（例如 `B_bot`）和 `points`。同一跟踪 ID 结算一次，整局复位时清空。手机首次绑定或重连以当前积分为起点，之后只对本车新增积分震动并显示类别、区域和加分。机器狗按同一份裁判记录报分并庆祝，旧款语音桥接收 `scored` 事件。
+
 ### X5 A03 比赛姿态
 
 A03 用 `{"type":"arm_register","arms":["a03"],"capabilities":["game_pose"]}` 注册。注册确认的 `arms` 列出实际取得的设备。S100 仅向该会话发送 `{"type":"arm_game_phase","arm_id":"a03","phase":"ready"}`，阶段切换及每 0.5 秒重发。ready 对应待赛、准备和结算，playing 对应比赛运行，hold 对应暂停、急停。X5 超过 1.5 秒没有阶段消息便停止动作，重复消息不会重启动作。失去实机反馈时停止，空夹爪且已在本地使能时才执行。

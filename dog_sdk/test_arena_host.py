@@ -78,6 +78,15 @@ class DialogueTests(unittest.TestCase):
         self.assertEqual(match_cues(updated, previous), [])
         self.assertEqual(match_cues({**previous, "match_state": "paused"}, updated), [])
 
+    def test_recycle_announces_the_confirmed_zone_once(self):
+        previous = {"match_state": "running", "cars": {"A2": {"score": 0, "recycle_awards": []}}}
+        current = {"match_state": "running", "cars": {"A2": {"score": 4, "recycle_awards": [
+            {"id": "T4", "trash_type": "bottle_cap", "zone": "B_bot", "points": 4}
+        ]}}}
+        cue, = match_cues(previous, current)
+        self.assertIn("地瓜2号把瓶盖送到B区，加4分", cue.text)
+        self.assertEqual(match_cues(current, current), [])
+
     def test_final_uses_official_rank_including_tiebreak_and_draw(self):
         rows = [{"car_id": "A1", "rank": 2, "score": 8}, {"car_id": "A3", "rank": 1, "score": 8}]
         final = {"match_state": "finished", "leaderboard": rows}

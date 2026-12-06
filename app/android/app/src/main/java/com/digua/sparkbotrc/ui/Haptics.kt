@@ -73,4 +73,8 @@ object GameHaptics {
     fun penaltyAlert(context: Context) {
         playWaveform(context, longArrayOf(0, 110, 65, 140), intArrayOf(0, 255, 0, 255))
     }
+
+    fun recycleSuccess(context: Context) {
+        playWaveform(context, longArrayOf(0, 30, 45, 65), intArrayOf(0, 140, 0, 215))
+    }
 }

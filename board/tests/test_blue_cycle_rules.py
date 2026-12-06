@@ -218,12 +218,16 @@ async def test_fixed_score_settle_once_even_after_occlusion(
     slot = engine._fleet.get_slot("A1")
     assert engine.scores["total"] == slot.score == points
     assert getattr(slot, f"{kind}_count") == 1
+    assert engine.build_arena_state("A1")["cars"]["A1"]["recycle_awards"] == [
+        {"id": "T1", "trash_type": kind, "zone": engine._detector.locate_zone(*point), "points": points}
+    ]
     engine._latest_trash = []
     await engine._update_trash_and_scoring(20)
     engine._latest_trash = [TrashItem(kind, *point, 200)]
     await engine._update_trash_and_scoring(24)
     await engine._update_trash_and_scoring(26)
     assert slot.score == points
+    assert len(slot.recycle_awards) == 1
 
 
 async def test_wrong_category_not_consumed(engine):
