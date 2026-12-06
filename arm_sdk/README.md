@@ -23,3 +23,8 @@ uv run arm-worker --hub ws://192.168.1.117:8765/ws/arm
 - `on_estop(arm_id)`：急停安全回调
 
 协议的断线重连、`arm_register`、`arm_ack`、`arm_state`、`arm_result` 回执已全部封装好，不需改动 `board/` 任何代码即可丝滑合流。
+# X5 上的 A03 比赛动作
+
+X5 继续使用队友现场验证过的擎羽遥操站（本机 8096），由它独占串口。主控通过 `/ws/arm` 发布比赛阶段。赛前缓慢举直并保持，开赛后末段在左右两个 8° 弯姿间交替，暂停或通信中断会停止。复位和结算后回到高举。动作沿用遥操站的限速。请在遥操站确认实机反馈和空夹爪并使能。
+
+在 X5 的 `arm_sdk` 下执行一次 `uv run arm-a03-show --install-poses /opt/moonfall/a03/poses.json` 加入三个具名姿态，随后用 `uv run arm-a03-show` 接入 S100。既有遥操站及厂商 ROS 包由 X5 提供。开发参考队友的 [A03 交接](https://github.com/LiWeny16/ocean-clean-swarm/pull/1)。

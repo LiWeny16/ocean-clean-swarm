@@ -11,6 +11,7 @@ dependencies = [
 [project.scripts]
 arm-worker = "arm_worker.client_template:cli"
 arm-mock = "arm_worker.mock_arm:cli"
+arm-a03-show = "arm_worker.a03_show:cli"
 
 [build-system]
 requires = ["hatchling"]

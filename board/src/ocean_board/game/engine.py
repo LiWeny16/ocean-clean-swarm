@@ -167,6 +167,7 @@ class GameEngine:
         self._epoch += 1
         epoch = self._epoch
         self.match_state = "preparing" if self._starting else "idle"
+        self._arm_bridge.reset_show_estop()
         self.match_elapsed_s = 0.0
         self.match_remaining_s = self._config.game.duration_s
         self.scores = {"A": 0, "B": 0, "C": 0, "total": 0}
@@ -688,6 +689,7 @@ class GameEngine:
                     if self.match_state == "running":
                         await self._drive_ai(now)
             await self._fleet.watchdog_tick()
+            await self._arm_bridge.sync_game_phase(self.match_state)
             if now - last_bcast >= bcast_dt:
                 await hub.broadcast_app_state()
                 last_bcast = now
