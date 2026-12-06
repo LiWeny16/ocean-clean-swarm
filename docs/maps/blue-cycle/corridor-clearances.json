@@ -1,9 +1,9 @@
 {
   "status": "PASS_WITH_NOTES",
-  "config_sha256": "d9dd35ca6aa1518686f044ed4f5ee23fcf4d30ff40858a67755df86ce2e31969",
-  "baseline": "references/map_config_before_horizontal.json",
+  "config_sha256": "cb2e4e0a35c19284bc4898bf7a4620dc7783ef7336267f50dbf49dd1e3f12029",
+  "baseline": "references/map_config_before_aligned_bars.json",
   "units": "cm",
-  "measurement": "Axis-aligned distances/projections. Old vertical layout has no horizontal A/B/C gaps; those values are null. Negative projections are not corridors.",
+  "measurement": "Axis-aligned distances/projections. Old side-by-side layout has no vertical A/B/C gaps; those values are null. Negative projections are not corridors.",
   "clearances": [
     {
       "id": "whirlpool_to_arm_horizontal",
@@ -17,9 +17,9 @@
     {
       "id": "arm_to_rdk_horizontal_projection",
       "label": "机械臂 → RDK 岛（水平投影）",
-      "before_cm": 15.0,
+      "before_cm": 16.5,
       "after_cm": 16.5,
-      "change_cm": 1.5,
+      "change_cm": 0.0,
       "actual_raster_cm": 16.5,
       "raster_error_cm": 0.0
     },
@@ -62,10 +62,10 @@
     {
       "id": "between_recycling_zones",
       "label": "上方 A → 下方 A（色区间隔）",
-      "before_cm": 7.0,
-      "after_cm": 15.0,
-      "change_cm": 8.0,
-      "actual_raster_cm": 15.0,
+      "before_cm": 15.0,
+      "after_cm": 13.0,
+      "change_cm": -2.0,
+      "actual_raster_cm": 13.0,
       "raster_error_cm": 0.0
     },
     {
@@ -87,21 +87,21 @@
       "raster_error_cm": 0.0
     },
     {
-      "id": "rdk_to_green_horizontal",
-      "label": "RDK 岛 → 绿色 A（水平，不通车）",
-      "before_cm": 12.5,
+      "id": "rdk_to_recycling_horizontal",
+      "label": "RDK 岛 → 黄/红色区（水平，不通车）",
+      "before_cm": 19.0,
       "after_cm": 3.0,
-      "change_cm": -9.5,
+      "change_cm": -16.0,
       "actual_raster_cm": 3.0,
       "raster_error_cm": 0.0
     },
     {
       "id": "green_to_bottom_boundary",
       "label": "绿色 A → 下浮标线",
-      "before_cm": 29.0,
-      "after_cm": 3.0,
-      "change_cm": -26.0,
-      "actual_raster_cm": 3.0,
+      "before_cm": 3.0,
+      "after_cm": 25.0,
+      "change_cm": 22.0,
+      "actual_raster_cm": 25.0,
       "raster_error_cm": 0.0
     },
     {
@@ -125,10 +125,10 @@
     {
       "id": "red_to_bottom_boundary",
       "label": "红色 C → 下浮标线",
-      "before_cm": 3.0,
-      "after_cm": 9.0,
-      "change_cm": 6.0,
-      "actual_raster_cm": 9.0,
+      "before_cm": 9.0,
+      "after_cm": 3.0,
+      "change_cm": -6.0,
+      "actual_raster_cm": 3.0,
       "raster_error_cm": 0.0
     }
   ],

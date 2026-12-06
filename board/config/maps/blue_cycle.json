@@ -154,12 +154,12 @@
     {
       "id": "lower_a",
       "center_cm": [
-        141,
-        66
+        154,
+        54
       ],
       "size_cm": [
-        14,
-        32
+        40,
+        12
       ],
       "trash_type": "foam",
       "score": 2,
@@ -168,12 +168,12 @@
     {
       "id": "lower_b",
       "center_cm": [
-        156,
-        66
+        154,
+        67
       ],
       "size_cm": [
-        12,
-        26
+        40,
+        10
       ],
       "trash_type": "bottle_cap",
       "score": 4,
@@ -182,12 +182,12 @@
     {
       "id": "lower_c",
       "center_cm": [
-        169,
-        66
+        154,
+        78
       ],
       "size_cm": [
-        10,
-        20
+        40,
+        8
       ],
       "trash_type": "fishing_net",
       "score": 6,
