@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A03 投放臂 · 遥操</title>
+<style>
+  :root { --bg:#10141b; --panel:#181e27; --line:#2a3340; --text:#e6e9ee; --dim:#8b95a3; --ok:#3fb27f; --warn:#e0a43a; --bad:#e0524a; --acc:#4b8df8; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif; }
+  header { display:flex; align-items:center; gap:12px; padding:10px 16px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0 8px 0 0; }
+  .pill { padding:3px 10px; border-radius:999px; border:1px solid var(--line); color:var(--dim); font-size:13px; }
+  .pill.ok { color:var(--ok); border-color:var(--ok); } .pill.warn { color:var(--warn); border-color:var(--warn); } .pill.bad { color:var(--bad); border-color:var(--bad); }
+  main { display:grid; grid-template-columns: minmax(0,1.6fr) minmax(320px,1fr); gap:14px; padding:14px 16px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; padding:10px; } .side { order:-1; } .joy { width:210px; height:210px; } .lift { height:210px; width:64px; } button { padding:12px 12px; } }
+  .cams { display:grid; gap:10px; }
+  .cam { background:var(--panel); border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .cam .t { padding:6px 10px; color:var(--dim); font-size:13px; border-bottom:1px solid var(--line); }
+  .cam img { display:block; width:100%; background:#000; min-height:120px; }
+  .side { display:flex; flex-direction:column; gap:10px; }
+  .box { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  .box h2 { font-size:13px; color:var(--dim); font-weight:600; margin:0 0 8px; }
+  button { background:#232b37; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px 10px; font-size:14px; cursor:pointer; }
+  button:hover { border-color:var(--acc); }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  button.primary { background:var(--acc); border-color:var(--acc); }
+  button.danger { background:var(--bad); border-color:var(--bad); }
+  button.arming { background:var(--warn); border-color:var(--warn); color:#111; }
+  .stop { width:100%; padding:14px; font-size:18px; font-weight:700; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .pad { display:grid; grid-template-columns: repeat(3, 1fr); gap:6px; }
+  .pad button { padding:12px 0; }
+  .kv { display:grid; grid-template-columns: 92px 1fr; gap:2px 8px; font-variant-numeric: tabular-nums; font-size:13px; }
+  .kv div:nth-child(odd) { color:var(--dim); }
+  .msg { color:var(--warn); font-size:13px; min-height:1.4em; }
+  select { background:#232b37; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:7px; }
+  .joy { width:180px; height:180px; border-radius:50%; background:#232b37; border:1px solid var(--line); position:relative; touch-action:none; }
+  .lift { width:56px; height:180px; border-radius:28px; background:#232b37; border:1px solid var(--line); position:relative; touch-action:none; }
+  .knob { width:48px; height:48px; border-radius:50%; background:var(--acc); position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); pointer-events:none; }
+  .qr { margin-left:auto; display:flex; align-items:center; gap:8px; color:var(--dim); font-size:12px; }
+  .qr img { width:84px; height:84px; background:#fff; border-radius:6px; padding:4px; }
+  @media (max-width: 900px) { .qr { display:none; } }
+  .hint { color:var(--dim); font-size:12px; }
+
+  /* ---- gamepad mode (phones, landscape) ---- */
+  #pad { display:none; }
+  body.pad header, body.pad main { display:none; }
+  body.pad { overflow:hidden; overscroll-behavior:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+  body.pad #pad { display:block; position:fixed; inset:0; background:#000; touch-action:none; }
+  #padCam { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; opacity:.9; }
+  #pad .top { position:absolute; left:0; right:0; top:0; display:flex; gap:6px; padding:6px 8px; align-items:center; background:linear-gradient(#000c,#0000); }
+  #pad .top button { padding:7px 10px; font-size:13px; background:#232b37dd; }
+  #pad .top .sp { flex:1; }
+  #pad .pill { background:#000a; font-size:12px; }
+  #pad .L { position:absolute; left:3vw; bottom:6vh; }
+  #pad .R { position:absolute; right:3vw; bottom:6vh; display:flex; gap:2.5vw; align-items:flex-end; }
+  #pad .joy { width:44vh; height:44vh; background:#232b3799; }
+  #pad .lift { width:13vh; height:44vh; background:#232b3799; }
+  #pad .knob { width:15vh; height:15vh; }
+  #pad .trig { display:flex; flex-direction:column; gap:2vh; }
+  #pad .trig button { width:24vh; height:20vh; border-radius:3vh; font-size:3.2vh; font-weight:700; }
+  #pad .lab { position:absolute; color:#fff9; font-size:11px; pointer-events:none; }
+  #padMsg { position:absolute; left:50%; transform:translateX(-50%); top:42px; color:var(--warn); font-size:12px; background:#000a; padding:2px 8px; border-radius:6px; }
+  #pad .stopb { position:absolute; left:50%; transform:translateX(-50%); bottom:5vh; width:22vh; height:22vh; border-radius:50%; font-size:4vh; font-weight:800; }
+  #rot { position:fixed; inset:0; background:#000d; color:#fff; display:none; align-items:center; justify-content:center; font-size:18px; z-index:5; }
+  @media (orientation: portrait) { body.pad #rot { display:flex; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>A03 投放臂 · 遥操</h1>
+  <span id="pMode" class="pill">模式 —</span>
+  <span id="pArm" class="pill">未启用</span>
+  <span id="pFb" class="pill">反馈 —</span>
+  <span id="pRec" class="pill">未录制</span>
+  <button onclick="setPad(true)">手柄模式</button>
+  <span class="qr"><img src="data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0nMS4wJyBlbmNvZGluZz0nVVRGLTgnPz4KPHN2ZyB3aWR0aD0iMjltbSIgaGVpZ2h0PSIyOW1tIiB2ZXJzaW9uPSIxLjEiIHZpZXdCb3g9IjAgMCAyOSAyOSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cGF0aCBkPSJNMiwySDNWM0gyek0zLDJINFYzSDN6TTQsMkg1VjNINHpNNSwySDZWM0g1ek02LDJIN1YzSDZ6TTcsMkg4VjNIN3pNOCwySDlWM0g4ek0xMCwySDExVjNIMTB6TTEzLDJIMTRWM0gxM3pNMTQsMkgxNVYzSDE0ek0xNSwySDE2VjNIMTV6TTE2LDJIMTdWM0gxNnpNMTcsMkgxOFYzSDE3ek0yMCwySDIxVjNIMjB6TTIxLDJIMjJWM0gyMXpNMjIsMkgyM1YzSDIyek0yMywySDI0VjNIMjN6TTI0LDJIMjVWM0gyNHpNMjUsMkgyNlYzSDI1ek0yNiwySDI3VjNIMjZ6TTIsM0gzVjRIMnpNOCwzSDlWNEg4ek0xMSwzSDEyVjRIMTF6TTEyLDNIMTNWNEgxMnpNMTMsM0gxNFY0SDEzek0xNiwzSDE3VjRIMTZ6TTE3LDNIMThWNEgxN3pNMTgsM0gxOVY0SDE4ek0yMCwzSDIxVjRIMjB6TTI2LDNIMjdWNEgyNnpNMiw0SDNWNUgyek00LDRINVY1SDR6TTUsNEg2VjVINXpNNiw0SDdWNUg2ek04LDRIOVY1SDh6TTEwLDRIMTFWNUgxMHpNMTEsNEgxMlY1SDExek0xMyw0SDE0VjVIMTN6TTE1LDRIMTZWNUgxNXpNMTYsNEgxN1Y1SDE2ek0yMCw0SDIxVjVIMjB6TTIyLDRIMjNWNUgyMnpNMjMsNEgyNFY1SDIzek0yNCw0SDI1VjVIMjR6TTI2LDRIMjdWNUgyNnpNMiw1SDNWNkgyek00LDVINVY2SDR6TTUsNUg2VjZINXpNNiw1SDdWNkg2ek04LDVIOVY2SDh6TTEzLDVIMTRWNkgxM3pNMTQsNUgxNVY2SDE0ek0xNyw1SDE4VjZIMTd6TTE4LDVIMTlWNkgxOHpNMjAsNUgyMVY2SDIwek0yMiw1SDIzVjZIMjJ6TTIzLDVIMjRWNkgyM3pNMjQsNUgyNVY2SDI0ek0yNiw1SDI3VjZIMjZ6TTIsNkgzVjdIMnpNNCw2SDVWN0g0ek01LDZINlY3SDV6TTYsNkg3VjdINnpNOCw2SDlWN0g4ek0xMiw2SDEzVjdIMTJ6TTEzLDZIMTRWN0gxM3pNMTQsNkgxNVY3SDE0ek0xNSw2SDE2VjdIMTV6TTE2LDZIMTdWN0gxNnpNMTgsNkgxOVY3SDE4ek0yMCw2SDIxVjdIMjB6TTIyLDZIMjNWN0gyMnpNMjMsNkgyNFY3SDIzek0yNCw2SDI1VjdIMjR6TTI2LDZIMjdWN0gyNnpNMiw3SDNWOEgyek04LDdIOVY4SDh6TTEwLDdIMTFWOEgxMHpNMTEsN0gxMlY4SDExek0xMyw3SDE0VjhIMTN6TTE3LDdIMThWOEgxN3pNMjAsN0gyMVY4SDIwek0yNiw3SDI3VjhIMjZ6TTIsOEgzVjlIMnpNMyw4SDRWOUgzek00LDhINVY5SDR6TTUsOEg2VjlINXpNNiw4SDdWOUg2ek03LDhIOFY5SDd6TTgsOEg5VjlIOHpNMTAsOEgxMVY5SDEwek0xMiw4SDEzVjlIMTJ6TTE0LDhIMTVWOUgxNHpNMTYsOEgxN1Y5SDE2ek0xOCw4SDE5VjlIMTh6TTIwLDhIMjFWOUgyMHpNMjEsOEgyMlY5SDIxek0yMiw4SDIzVjlIMjJ6TTIzLDhIMjRWOUgyM3pNMjQsOEgyNVY5SDI0ek0yNSw4SDI2VjlIMjV6TTI2LDhIMjdWOUgyNnpNMTEsOUgxMlYxMEgxMXpNMTIsOUgxM1YxMEgxMnpNMTYsOUgxN1YxMEgxNnpNMTgsOUgxOVYxMEgxOHpNMiwxMEgzVjExSDJ6TTQsMTBINVYxMUg0ek04LDEwSDlWMTFIOHpNOSwxMEgxMFYxMUg5ek0xMSwxMEgxMlYxMUgxMXpNMTIsMTBIMTNWMTFIMTJ6TTE2LDEwSDE3VjExSDE2ek0xOCwxMEgxOVYxMUgxOHpNMjEsMTBIMjJWMTFIMjF6TTI0LDEwSDI1VjExSDI0ek0yNiwxMEgyN1YxMUgyNnpNNCwxMUg1VjEySDR6TTksMTFIMTBWMTJIOXpNMTEsMTFIMTJWMTJIMTF6TTEzLDExSDE0VjEySDEzek0xOCwxMUgxOVYxMkgxOHpNMTksMTFIMjBWMTJIMTl6TTIxLDExSDIyVjEySDIxek0yMywxMUgyNFYxMkgyM3pNMjUsMTFIMjZWMTJIMjV6TTI2LDExSDI3VjEySDI2ek0zLDEySDRWMTNIM3pNNCwxMkg1VjEzSDR6TTUsMTJINlYxM0g1ek03LDEySDhWMTNIN3pNOCwxMkg5VjEzSDh6TTEyLDEySDEzVjEzSDEyek0xNiwxMkgxN1YxM0gxNnpNMTgsMTJIMTlWMTNIMTh6TTIxLDEySDIyVjEzSDIxek0yMywxMkgyNFYxM0gyM3pNMjQsMTJIMjVWMTNIMjR6TTI2LDEySDI3VjEzSDI2ek0yLDEzSDNWMTRIMnpNMywxM0g0VjE0SDN6TTYsMTNIN1YxNEg2ek0xMSwxM0gxMlYxNEgxMXpNMTMsMTNIMTRWMTRIMTN6TTE2LDEzSDE3VjE0SDE2ek0xOSwxM0gyMFYxNEgxOXpNMjAsMTNIMjFWMTRIMjB6TTIxLDEzSDIyVjE0SDIxek0yMywxM0gyNFYxNEgyM3pNNSwxNEg2VjE1SDV6TTYsMTRIN1YxNUg2ek04LDE0SDlWMTVIOHpNOSwxNEgxMFYxNUg5ek0xMCwxNEgxMVYxNUgxMHpNMTMsMTRIMTRWMTVIMTN6TTE0LDE0SDE1VjE1SDE0ek0xNSwxNEgxNlYxNUgxNXpNMTYsMTRIMTdWMTVIMTZ6TTE5LDE0SDIwVjE1SDE5ek0yMSwxNEgyMlYxNUgyMXpNMjIsMTRIMjNWMTVIMjJ6TTI2LDE0SDI3VjE1SDI2ek02LDE1SDdWMTZINnpNOSwxNUgxMFYxNkg5ek0xMCwxNUgxMVYxNkgxMHpNMTEsMTVIMTJWMTZIMTF6TTEyLDE1SDEzVjE2SDEyek0xNCwxNUgxNVYxNkgxNHpNMTgsMTVIMTlWMTZIMTh6TTE5LDE1SDIwVjE2SDE5ek0yMCwxNUgyMVYxNkgyMHpNMjUsMTVIMjZWMTZIMjV6TTI2LDE1SDI3VjE2SDI2ek0yLDE2SDNWMTdIMnpNMywxNkg0VjE3SDN6TTUsMTZINlYxN0g1ek03LDE2SDhWMTdIN3pNOCwxNkg5VjE3SDh6TTksMTZIMTBWMTdIOXpNMTQsMTZIMTVWMTdIMTR6TTE1LDE2SDE2VjE3SDE1ek0xNiwxNkgxN1YxN0gxNnpNMTksMTZIMjBWMTdIMTl6TTIwLDE2SDIxVjE3SDIwek0yMSwxNkgyMlYxN0gyMXpNMjMsMTZIMjRWMTdIMjN6TTI0LDE2SDI1VjE3SDI0ek0yNiwxNkgyN1YxN0gyNnpNNCwxN0g1VjE4SDR6TTUsMTdINlYxOEg1ek05LDE3SDEwVjE4SDl6TTEwLDE3SDExVjE4SDEwek0xMywxN0gxNFYxOEgxM3pNMTQsMTdIMTVWMThIMTR6TTE3LDE3SDE4VjE4SDE3ek0xOCwxN0gxOVYxOEgxOHpNMTksMTdIMjBWMThIMTl6TTIsMThIM1YxOUgyek0zLDE4SDRWMTlIM3pNNiwxOEg3VjE5SDZ6TTgsMThIOVYxOUg4ek0xMCwxOEgxMVYxOUgxMHpNMTUsMThIMTZWMTlIMTV6TTE2LDE4SDE3VjE5SDE2ek0xNywxOEgxOFYxOUgxN3pNMTgsMThIMTlWMTlIMTh6TTE5LDE4SDIwVjE5SDE5ek0yMCwxOEgyMVYxOUgyMHpNMjEsMThIMjJWMTlIMjF6TTIyLDE4SDIzVjE5SDIyek0yMywxOEgyNFYxOUgyM3pNMjUsMThIMjZWMTlIMjV6TTEwLDE5SDExVjIwSDEwek0xMSwxOUgxMlYyMEgxMXpNMTIsMTlIMTNWMjBIMTJ6TTE1LDE5SDE2VjIwSDE1ek0xOCwxOUgxOVYyMEgxOHpNMjIsMTlIMjNWMjBIMjJ6TTI2LDE5SDI3VjIwSDI2ek0yLDIwSDNWMjFIMnpNMywyMEg0VjIxSDN6TTQsMjBINVYyMUg0ek01LDIwSDZWMjFINXpNNiwyMEg3VjIxSDZ6TTcsMjBIOFYyMUg3ek04LDIwSDlWMjFIOHpNMTAsMjBIMTFWMjFIMTB6TTEzLDIwSDE0VjIxSDEzek0xNywyMEgxOFYyMUgxN3pNMTgsMjBIMTlWMjFIMTh6TTIwLDIwSDIxVjIxSDIwek0yMiwyMEgyM1YyMUgyMnpNMjMsMjBIMjRWMjFIMjN6TTI0LDIwSDI1VjIxSDI0ek0yNiwyMEgyN1YyMUgyNnpNMiwyMUgzVjIySDJ6TTgsMjFIOVYyMkg4ek0xNSwyMUgxNlYyMkgxNXpNMTcsMjFIMThWMjJIMTd6TTE4LDIxSDE5VjIySDE4ek0yMiwyMUgyM1YyMkgyMnpNMjQsMjFIMjVWMjJIMjR6TTIsMjJIM1YyM0gyek00LDIySDVWMjNINHpNNSwyMkg2VjIzSDV6TTYsMjJIN1YyM0g2ek04LDIySDlWMjNIOHpNMTMsMjJIMTRWMjNIMTN6TTE0LDIySDE1VjIzSDE0ek0xNSwyMkgxNlYyM0gxNXpNMTgsMjJIMTlWMjNIMTh6TTE5LDIySDIwVjIzSDE5ek0yMCwyMkgyMVYyM0gyMHpNMjEsMjJIMjJWMjNIMjF6TTIyLDIySDIzVjIzSDIyek0yMywyMkgyNFYyM0gyM3pNMjYsMjJIMjdWMjNIMjZ6TTIsMjNIM1YyNEgyek00LDIzSDVWMjRINHpNNSwyM0g2VjI0SDV6TTYsMjNIN1YyNEg2ek04LDIzSDlWMjRIOHpNMTEsMjNIMTJWMjRIMTF6TTEyLDIzSDEzVjI0SDEyek0xNCwyM0gxNVYyNEgxNHpNMTgsMjNIMTlWMjRIMTh6TTIwLDIzSDIxVjI0SDIwek0yMSwyM0gyMlYyNEgyMXpNMjIsMjNIMjNWMjRIMjJ6TTIzLDIzSDI0VjI0SDIzek0yNCwyM0gyNVYyNEgyNHpNMiwyNEgzVjI1SDJ6TTQsMjRINVYyNUg0ek01LDI0SDZWMjVINXpNNiwyNEg3VjI1SDZ6TTgsMjRIOVYyNUg4ek0xMCwyNEgxMVYyNUgxMHpNMTIsMjRIMTNWMjVIMTJ6TTE0LDI0SDE1VjI1SDE0ek0xNSwyNEgxNlYyNUgxNXpNMTYsMjRIMTdWMjVIMTZ6TTIwLDI0SDIxVjI1SDIwek0yNSwyNEgyNlYyNUgyNXpNMjYsMjRIMjdWMjVIMjZ6TTIsMjVIM1YyNkgyek04LDI1SDlWMjZIOHpNMTIsMjVIMTNWMjZIMTJ6TTEzLDI1SDE0VjI2SDEzek0xNCwyNUgxNVYyNkgxNHpNMTYsMjVIMTdWMjZIMTZ6TTE4LDI1SDE5VjI2SDE4ek0yMSwyNUgyMlYyNkgyMXpNMjIsMjVIMjNWMjZIMjJ6TTIzLDI1SDI0VjI2SDIzek0yNCwyNUgyNVYyNkgyNHpNMiwyNkgzVjI3SDJ6TTMsMjZINFYyN0gzek00LDI2SDVWMjdINHpNNSwyNkg2VjI3SDV6TTYsMjZIN1YyN0g2ek03LDI2SDhWMjdIN3pNOCwyNkg5VjI3SDh6TTEwLDI2SDExVjI3SDEwek0xMSwyNkgxMlYyN0gxMXpNMTIsMjZIMTNWMjdIMTJ6TTE1LDI2SDE2VjI3SDE1ek0xNiwyNkgxN1YyN0gxNnpNMTgsMjZIMTlWMjdIMTh6TTIwLDI2SDIxVjI3SDIwek0yMiwyNkgyM1YyN0gyMnpNMjMsMjZIMjRWMjdIMjN6TTI2LDI2SDI3VjI3SDI2eiIgaWQ9InFyLXBhdGgiIGZpbGw9IiMwMDAwMDAiIGZpbGwtb3BhY2l0eT0iMSIgZmlsbC1ydWxlPSJub256ZXJvIiBzdHJva2U9Im5vbmUiLz48L3N2Zz4=" alt="手机扫码遥控"><span>手机扫码遥控<br>（同一 WiFi）</span></span>
+</header>
+<main>
+  <section class="cams">
+    <div class="cam"><div class="t">深度相机 · 全桌（S100）</div><img id="camRs" alt="深度相机"></div>
+    <div class="cam"><div class="t">广角 · 全局</div><img id="camWide" alt="广角相机"></div>
+    <div class="cam"><div class="t">腕部 · 夹爪视角</div><img id="camWrist" alt="腕部相机"></div>
+  </section>
+  <section class="side">
+    <div class="box">
+      <button class="danger stop" onclick="post('/api/stop')">停 STOP（空格）</button>
+      <div class="msg" id="msg"></div>
+    </div>
+    <div class="box">
+      <h2>连接与启用</h2>
+      <div class="row">
+        <button id="bSim" onclick="post('/api/bringup',{mode:'sim'})">仿真模式</button>
+        <button id="bReal" onclick="confirm2(this,'/api/bringup',{mode:'real'},'确认连真机')">连真机</button>
+        <button id="bArm" class="primary" onclick="confirm2(this,'/api/arm',{},'确认启用')">启用控制</button>
+        <button id="bDisarm" onclick="post('/api/disarm')">停用</button>
+        <button onclick="post('/api/pose_go',{name:'tray_above'})">到盆上方</button>
+        <button onclick="post('/api/pose_go',{name:'drop'})">到投放点</button>
+        <button onclick="confirm2(this,'/api/pose_save',{name:'tray_above'},'把当前位置存为盆上方')">存为盆上方</button>
+        <button onclick="confirm2(this,'/api/pose_save',{name:'drop'},'把当前位置存为投放点')">存为投放点</button>
+        <button id="bReset" onclick="confirm2(this,'/api/reset',{},'确认回 0 点')">一键回 0 点</button>
+      </div>
+      <p class="hint">一键复位：臂慢慢伸直回到竖直朝上，爪子转角回零，不改变夹紧/松开。按「停」可中断。启用时从臂当前的真实姿态开始，不会跳动。页面关闭或断网 1 秒，臂原地停住。</p>
+    </div>
+    <div class="box">
+      <h2>摇杆（上=朝回收臂 下=朝你 右=朝侧面相机；右边竖条：上下。松手即停）</h2>
+      <div class="row" style="gap:22px; justify-content:center">
+        <div id="joy" class="joy"><div id="knob" class="knob"></div></div>
+        <div id="lift" class="lift"><div id="lknob" class="knob"></div></div>
+      </div>
+    </div>
+    <div class="box">
+      <h2>移动夹爪中心（键盘 W/S 前后 · A/D 左右 · R/F 上下）</h2>
+      <div class="row" style="margin-bottom:8px">速度
+        <select id="spdSel" onchange="post('/api/speed',{v:parseFloat(this.value)})"><option value="0.03">慢 3cm/s</option><option value="0.06">中 6cm/s</option><option value="0.1">快 10cm/s</option><option value="0.15">最快 15cm/s</option></select>
+        步长
+        <select id="step"><option value="0.01">1 厘米</option><option value="0.02" selected>2 厘米</option><option value="0.05">5 厘米</option><option value="0.10">10 厘米</option></select>
+      </div>
+      <div class="pad">
+        <button onclick="jog(0,0,1)">上 R</button><button onclick="jog(0,1,0)">前 W</button><button onclick="jog(0,0,-1)">下 F</button>
+        <button onclick="jog(-1,0,0)">左 A</button><button disabled>·</button><button onclick="jog(1,0,0)">右 D</button>
+        <span></span><button onclick="jog(0,-1,0)">后 S</button><span></span>
+      </div>
+    </div>
+    <div class="box">
+      <h2>夹爪</h2>
+      <div class="row">
+        <button class="primary" onclick="post('/api/grasp',{on:true})">夹紧 G</button>
+        <button onclick="post('/api/grasp',{on:false})">松开 H</button>
+        <button onclick="post('/api/rotate',{d:-0.26})">逆转 15°</button>
+        <button onclick="post('/api/rotate',{d:0.26})">顺转 15°</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button onclick="post('/api/down')">夹爪朝下</button>
+        <button onclick="post('/api/free')">朝向不管</button>
+        <button onclick="post('/api/tilt',{ax:0,ay:0.17})">朝前歪 10°</button>
+        <button onclick="post('/api/tilt',{ax:0,ay:-0.17})">朝后歪 10°</button>
+        <button onclick="post('/api/tilt',{ax:-0.17,ay:0})">朝左歪 10°</button>
+        <button onclick="post('/api/tilt',{ax:0.17,ay:0})">朝右歪 10°</button>
+      </div>
+    </div>
+    <div class="box">
+      <h2>录制示教</h2>
+      <div class="row">
+        <select id="label"><option value="cap">瓶盖</option><option value="foam">泡沫</option><option value="net">渔网</option><option value="other">其他</option></select>
+        <button class="primary" onclick="post('/api/rec_start',{label:val('label')})">开始录制</button>
+        <button onclick="post('/api/rec_stop',{result:'success'})">结束 · 成功</button>
+        <button onclick="post('/api/rec_stop',{result:'fail'})">结束 · 失败</button>
+      </div>
+      <p class="hint" id="demos"></p>
+    </div>
+    <div class="box">
+      <h2>状态</h2>
+      <div class="kv" id="kv"></div>
+    </div>
+  </section>
+</main>
+<div id="pad">
+  <img id="padCam" alt="相机">
+  <div class="top">
+    <span id="qMode" class="pill">—</span><span id="qArm" class="pill">—</span><span id="qFb" class="pill">—</span>
+    <span class="sp"></span>
+    <button id="qSpd" onclick="cycleSpeed()">速度</button>
+    <button onclick="nextCam()">换相机</button>
+    <button id="qReal" onclick="confirm2(this,'/api/bringup',{mode:'real'},'确认')">连真机</button>
+    <button id="qArmB" class="primary" onclick="confirm2(this,'/api/arm',{},'确认')">启用</button>
+    <button onclick="confirm2(this,'/api/reset',{},'确认')">回0点</button>
+    <button class="primary" onclick="post('/api/pose_go',{name:'tray_above'})">到盆上方</button>
+    <button class="primary" onclick="post('/api/pose_go',{name:'drop'})">到投放点</button>
+    <button id="qRec" onclick="toggleRec()">录制</button>
+    <button onclick="setPad(false)">完整页</button>
+  </div>
+  <div id="padMsg"></div>
+  <div class="L"><div id="pjoy" class="joy"><div id="pknob" class="knob"></div></div></div>
+  <button class="danger stopb" onclick="post('/api/stop')">停</button>
+  <div class="R">
+    <div class="trig">
+      <button class="primary" onclick="post('/api/grasp',{on:true})">夹</button>
+      <button onclick="post('/api/grasp',{on:false})">松</button>
+    </div>
+    <div id="plift" class="lift"><div id="plknob" class="knob"></div></div>
+  </div>
+  <div id="rot">请把手机横过来</div>
+</div>
+<script>
+const host = location.hostname;
+const wide = document.getElementById('camWide'), wrist = document.getElementById('camWrist');
+wide.src = `http://${host}:8899/cam2.mjpg`;
+wide.onerror = () => setTimeout(() => wide.src = `http://${host}:8899/cam2.mjpg?t=${Date.now()}`, 2000);
+setInterval(() => { wrist.src = `http://${host}:8899/snap/cam1?t=${Date.now()}`; }, 700);
+const rs = document.getElementById('camRs'); const S100 = '192.168.1.117';
+setInterval(() => { rs.src = `http://${S100}:8099/snapshot.jpg?t=${Date.now()}`; }, 500);
+const $ = id => document.getElementById(id), val = id => $(id).value;
+async function post(path, body = {}) {
+  try {
+    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    $('msg').textContent = (await r.json()).msg;
+  } catch (e) { $('msg').textContent = '请求失败：' + e; }
+}
+function confirm2(btn, path, body, label) {
+  if (btn.dataset.armed === '1') { btn.dataset.armed = ''; btn.classList.remove('arming'); btn.textContent = btn.dataset.orig; post(path, body); return; }
+  btn.dataset.orig = btn.textContent; btn.dataset.armed = '1'; btn.classList.add('arming'); btn.textContent = label + '？再点一次';
+  setTimeout(() => { if (btn.dataset.armed === '1') { btn.dataset.armed = ''; btn.classList.remove('arming'); btn.textContent = btn.dataset.orig; } }, 4000);
+}
+function jog(x, y, z) { const s = parseFloat(val('step')); post('/api/jog', { dx: x * s, dy: y * s, dz: z * s }); }
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'SELECT') return;
+  const k = e.key.toLowerCase();
+  const map = { w: [0,1,0], s: [0,-1,0], a: [-1,0,0], d: [1,0,0], r: [0,0,1], f: [0,0,-1] };
+  if (map[k]) { jog(...map[k]); e.preventDefault(); }
+  else if (k === ' ') { post('/api/stop'); e.preventDefault(); }
+  else if (k === 'g') post('/api/grasp', { on: true });
+  else if (k === 'h') post('/api/grasp', { on: false });
+});
+const fmt = a => a ? a.map(v => (v * 100).toFixed(1)).join(' / ') + ' cm' : '—';
+async function poll() {
+  try {
+    const s = await (await fetch('/api/state')).json();
+    $('pMode').textContent = s.mode === 'real' ? '真机' : s.mode === 'sim' ? '仿真（不连臂）' : '未连接';
+    $('pMode').className = 'pill ' + (s.mode === 'real' ? 'warn' : s.mode === 'sim' ? 'ok' : '');
+    $('pArm').textContent = s.armed ? '控制已启用' : '未启用';
+    $('pArm').className = 'pill ' + (s.armed ? 'bad' : '');
+    $('pFb').textContent = s.fb_age == null ? '无反馈' : (s.fb_age < 0.5 ? '反馈正常' : `反馈延迟 ${s.fb_age}s`);
+    $('pFb').className = 'pill ' + (s.fb_age != null && s.fb_age < 0.5 ? 'ok' : 'warn');
+    $('pRec').textContent = s.recording ? `录制中 · ${s.rec_frames} 帧` : '未录制';
+    $('pRec').className = 'pill ' + (s.recording ? 'bad' : '');
+    if (!$('msg').textContent || s.msg.startsWith('control error')) $('msg').textContent = s.msg;
+    const rows = [
+      ['实测夹爪中心', fmt(s.p_meas)], ['指令夹爪中心', fmt(s.p_cmd)], ['目标', fmt(s.p_tgt)], ['跟踪误差', s.track_err_mm == null ? '—' : s.track_err_mm + ' mm'],
+      ['夹爪朝向', s.axis ? s.axis.join(' / ') : '—'], ['实测弯曲', s.q_meas ? s.q_meas.join(' · ') : '—'],
+      ['夹紧', s.grasp ? '是' : '否'], ['夹爪转角', (s.grip_angle * 57.3).toFixed(0) + '°'], ['夹到东西', s.obj == null ? '—' : (s.obj ? '是' : '否')]
+    ];
+    $('kv').innerHTML = rows.map(r => `<div>${r[0]}</div><div>${r[1]}</div>`).join('');
+    padState(s);
+    $('demos').textContent = s.demos.length ? '最近录制：' + s.demos.join('、') : '还没有录制';
+  } catch (e) { $('pFb').textContent = '页面与 X5 断开'; $('pFb').className = 'pill bad'; }
+}
+const V = { vx: 0, vy: 0, vz: 0 }; let vActive = false;
+function stick(el, knob, planar) {
+  let on = false;
+  const set = e => {
+    const r = el.getBoundingClientRect(), R = r.width / 2 - 24, H = r.height / 2 - 24;
+    let dx = planar ? e.clientX - (r.left + r.width / 2) : 0, dy = e.clientY - (r.top + r.height / 2);
+    if (planar) { const n = Math.hypot(dx, dy); if (n > R) { dx *= R / n; dy *= R / n; } } else { dy = Math.max(-H, Math.min(H, dy)); }
+    knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+    if (planar) { V.vx = dx / R; V.vy = -dy / R; } else { V.vz = -dy / H; }
+  };
+  const end = () => { if (!on) return; on = false; knob.style.transform = 'translate(-50%,-50%)'; if (planar) { V.vx = 0; V.vy = 0; } else { V.vz = 0; } sendVel(); };
+  el.addEventListener('pointerdown', e => { on = true; el.setPointerCapture(e.pointerId); set(e); });
+  el.addEventListener('pointermove', e => { if (on) set(e); });
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end); el.addEventListener('lostpointercapture', end);
+}
+function sendVel() { fetch('/api/vel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(V) }).catch(() => {}); }
+stick($('joy'), $('knob'), true); stick($('lift'), $('lknob'), false);
+setInterval(() => { const a = V.vx || V.vy || V.vz; if (a || vActive) sendVel(); vActive = !!a; }, 100);
+stick($('pjoy'), $('pknob'), true); stick($('plift'), $('plknob'), false);
+function setPad(on) { document.body.classList.toggle('pad', on); }
+if (matchMedia('(pointer: coarse)').matches || location.hash === '#pad') setPad(true);
+const camList = [() => `http://${S100}:8099/snapshot.jpg?t=${Date.now()}`, () => `http://${host}:8899/snap/cam2?t=${Date.now()}`, () => `http://${host}:8899/snap/cam1?t=${Date.now()}`];
+let camIdx = 0, camBusy = false; function nextCam() { camIdx = (camIdx + 1) % camList.length; }
+const padCam = $('padCam'); padCam.onload = padCam.onerror = () => { camBusy = false; };
+setInterval(() => { if (document.body.classList.contains('pad') && !camBusy) { camBusy = true; padCam.src = camList[camIdx](); setTimeout(() => camBusy = false, 1500); } }, 250);
+const speeds = [0.03, 0.06, 0.10, 0.15]; function cycleSpeed() { const i = speeds.findIndex(v => Math.abs(v - curV) < 0.005); post('/api/speed', { v: speeds[(i + 1) % speeds.length] }); }
+let curV = 0.06;
+let recOn = false; let lastLabel = 'net';
+function prompt_label() { return lastLabel; }
+function toggleRec() { if (recOn) post('/api/rec_stop', { result: 'success' }); else post('/api/rec_start', { label: prompt_label() }); }
+function padState(s) {
+  $('qMode').textContent = s.mode === 'real' ? '真机' : s.mode === 'sim' ? '仿真' : '未连接'; $('qMode').className = 'pill ' + (s.mode === 'real' ? 'warn' : 'ok');
+  $('qArm').textContent = s.armed ? '已启用' : '未启用'; $('qArm').className = 'pill ' + (s.armed ? 'bad' : '');
+  const ok = s.fb_age != null && s.fb_age < 0.5; $('qFb').textContent = ok ? '反馈正常' : '无反馈'; $('qFb').className = 'pill ' + (ok ? 'ok' : 'bad');
+  curV = s.v_max || 0.06; $('qSpd').textContent = '速度 ' + Math.round(curV * 100) + 'cm/s'; if ($('spdSel')) $('spdSel').value = String(curV);
+  recOn = !!s.recording; $('qRec').textContent = recOn ? `停录(${s.rec_frames})` : '录制'; $('qRec').className = recOn ? 'danger' : '';
+  $('padMsg').textContent = $('msg').textContent;
+}
+setInterval(poll, 200); poll();
+</script>
+</body>
+</html>
