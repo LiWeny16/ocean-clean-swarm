@@ -145,7 +145,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             combine(hubConnected, boundCarOnline, boardedCarId, arenaCars, matchState) { connected, online, id, cars, state ->
                 val car = cars[id]
-                connected && online && id != null && state == "running" &&
+                connected && online && id != null && TankProtocol.permitsManualDrive(state) &&
                     car?.online == true && !car.locked && car.penaltyState != "PENALTY"
             }.distinctUntilChanged().collect { allowed ->
                 if (!allowed && settings.value.hubMode) stopPlayerMotion()
@@ -252,7 +252,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         if (!appResumed) return false
         if (!settings.value.hubMode) return clientConnected.value
         val car = arenaCars.value[boardedCarId.value] ?: return false
-        return hubConnected.value && boundCarOnline.value && matchState.value == "running" &&
+        return hubConnected.value && boundCarOnline.value && TankProtocol.permitsManualDrive(matchState.value) &&
             car.online && !car.locked && car.penaltyState != "PENALTY"
     }
 

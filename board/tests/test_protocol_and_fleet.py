@@ -7,6 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from ocean_board.config import CameraConfig, load_config
+from ocean_board.game.engine import GameEngine
 from ocean_board.hub.arm_bridge import ArmBridge
 from ocean_board.hub.fleet_manager import FleetManager
 from ocean_board.hub.ws_server import AppClientSession, HubWsServer
@@ -189,6 +190,35 @@ async def test_mobile_estop_latches_dog_and_requires_confirmed_admin_resume() ->
     await hub._handle_app_message(lobby, {"type": "estop", "car_id": "A2"})
     assert {"type": "move", "x": 0.0, "y": 0.0} in map(json.loads, car.sent)
     assert json.loads(reconnected.sent[-1]) == {"type": "dog_control", "action": "stop"}
+    await asyncio.gather(*hub._command_tasks)
+
+
+async def test_pregame_estop_keeps_rebound_car_locked_until_reset() -> None:
+    cfg = load_config()
+    fleet = FleetManager(cfg)
+    arms = ArmBridge(cfg)
+    engine = GameEngine(cfg, MockArenaBackend(cfg.camera), fleet, arms)
+    hub = HubWsServer(cfg, fleet, arms, state_provider=engine.build_arena_state)
+    vehicle = DummyWs()
+    await fleet.on_car_telemetry(vehicle, {"type": "telemetry", "car_id": "A2"})
+    phone = AppClientSession(ws=DummyWs())
+    claim = {"type": "bind_car", "car_id": "A2", "client_name": "captain"}
+    move = {"type": "move", "car_id": "A2", "x": 0.1, "y": 0.4}
+    await hub._handle_app_message(phone, claim)
+    await hub._handle_app_message(phone, move)
+    assert json.loads(vehicle.sent[-1]) == {"type": "move", "x": 0.1, "y": 0.4}
+    assert not fleet.get_slot("A2").locked
+
+    await engine.handle_match_command({"type": "estop_all"})
+    await hub._handle_app_message(phone, {"type": "unbind_car"})
+    await hub._handle_app_message(phone, claim)
+    await hub._handle_app_message(phone, move)
+    assert json.loads(vehicle.sent[-1]) == {"type": "move", "x": 0.0, "y": 0.0}
+    assert fleet.get_slot("A2").locked
+
+    await engine.reset_match()
+    await hub._handle_app_message(phone, move)
+    assert json.loads(vehicle.sent[-1]) == {"type": "move", "x": 0.1, "y": 0.4}
     await asyncio.gather(*hub._command_tasks)
 
 

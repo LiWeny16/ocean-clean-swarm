@@ -336,7 +336,7 @@ class HubWsClient {
 
     fun sendMove(x: Float, y: Float): Boolean {
         val carId = _confirmedCarId.value ?: return false
-        if (!_boundCarOnline.value || _matchState.value != "running") return false
+        if (!_boundCarOnline.value || !TankProtocol.permitsManualDrive(_matchState.value)) return false
         val sx = ((if (x.isFinite()) x.coerceIn(-1f, 1f) else 0f) * 100f).roundToInt() / 100f
         val sy = ((if (y.isFinite()) y.coerceIn(-1f, 1f) else 0f) * 100f).roundToInt() / 100f
         return sendRaw("""{"type":"move","car_id":"$carId","x":$sx,"y":$sy}""")

@@ -98,6 +98,7 @@ class FleetManager:
             for car_id, defn in config.cars.items()
         }
         self._ws_to_car: dict[int, str] = {}
+        self._pregame_drive_enabled = False
 
     def get_slot(self, car_id: str) -> CarSlot | None:
         return self._slots.get(car_id)
@@ -291,6 +292,7 @@ class FleetManager:
             return await self._send_motion(slot, 0.0, 0.0)
 
     async def send_estop_all(self) -> None:
+        self._pregame_drive_enabled = False
         for slot in self._slots.values():
             slot.locked = True
         await asyncio.gather(*(self.send_stop(cid) for cid in self._slots))
@@ -353,12 +355,21 @@ class FleetManager:
             sound=sound,
         )
 
+    def enable_pregame_drive(self) -> None:
+        self._pregame_drive_enabled = True
+        for car_id, slot in self._slots.items():
+            self.set_claimed_by(car_id, slot.claimed_by)
+
     def set_claimed_by(self, car_id: str, client_name: str) -> None:
         slot = self._slots.get(car_id)
-        if slot is not None and slot.claimed_by != client_name:
+        if slot is None:
+            return
+        if slot.claimed_by != client_name:
             slot.claimed_by = client_name
             slot.control_epoch += 1
             slot.needs_neutral |= slot.last_motion != (0.0, 0.0)
+        if self._pregame_drive_enabled:
+            slot.locked = not (client_name and slot.allows_player and slot.penalty_state != "PENALTY")
 
     async def watchdog_tick(self) -> None:
         timeout_s = self._config.game.player_cmd_timeout_s

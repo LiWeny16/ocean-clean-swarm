@@ -330,7 +330,7 @@ class HubWsServer:
             return
 
         if msg_type == "move":
-            if self._state_provider and self._state_provider(None).get("match_state") != "running":
+            if self._state_provider and self._state_provider(None).get("match_state") not in ("idle", "running"):
                 await self._fleet.send_stop(target_car)
                 return
             await self._fleet.send_move(

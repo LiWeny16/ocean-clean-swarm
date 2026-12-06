@@ -87,7 +87,7 @@ fun PlayerControlScreen(
             latestStop()
         }
     }
-    val enabled = resumed && !menuOpen && connected && matchState == "running" &&
+    val enabled = resumed && !menuOpen && connected && TankProtocol.permitsManualDrive(matchState) &&
         car?.online == true && !car.locked && car.penaltyState != "PENALTY"
     LaunchedEffect(enabled, carId) { if (!enabled) stopControls() }
     BackHandler { stopControls(); onBack() }
@@ -198,9 +198,11 @@ internal fun PenaltyStateBanner(connected: Boolean, matchState: String, car: Tan
         penalty -> "惩罚中 ${ceil(car.penaltyRemainingS).toInt()} 秒 · 操控已锁定"
         matchState == "preparing" -> "垃圾投放中 · 请在港口等待"
         matchState == "finished" -> "比赛结束 · 谢谢一起清理海洋"
-        matchState != "running" -> "等待比赛开始或继续"
+        matchState == "paused" -> "比赛暂停 · 操控已锁定"
         recovery -> "请驶离危险区域 · 半速行驶 · 暂不可得分"
         car.locked -> "操控暂时锁定 · 请稍候"
+        matchState == "idle" -> "赛前试车 · 松开摇杆即停止"
+        !TankProtocol.permitsManualDrive(matchState) -> "等待主控同步"
         else -> "松开摇杆即停止"
     }
     Text(hint, fontSize = if (compact) 12.sp else 14.sp, lineHeight = if (compact) 16.sp else 20.sp,

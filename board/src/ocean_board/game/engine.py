@@ -59,6 +59,7 @@ class GameEngine:
         self._detector = FieldDetector(config, self._tracker.pixel_to_world)
         self._ai_bot = AIBotController(config)
         self.match_state = "idle"
+        self._fleet.enable_pregame_drive()
         self.match_elapsed_s = 0.0
         self.match_remaining_s = config.game.duration_s
         self._last_tick_ts = time.monotonic()
@@ -122,9 +123,10 @@ class GameEngine:
         try:
             if mode:
                 self.configure_mode(mode)
+            epoch = self._epoch + 1
             await self.reset_match()
-            self.match_state = "preparing"
-            epoch = self._epoch
+            if self.match_state != "preparing" or epoch != self._epoch:
+                return
             success = await self._spawn_batch(self._config.game.initial_per_type)
             if not success or epoch != self._epoch:
                 return
@@ -162,7 +164,8 @@ class GameEngine:
         if self.arm_busy:
             raise ValueError("Wait for the arm to return to standby before resetting")
         self._epoch += 1
-        self.match_state = "idle"
+        epoch = self._epoch
+        self.match_state = "preparing" if self._starting else "idle"
         self.match_elapsed_s = 0.0
         self.match_remaining_s = self._config.game.duration_s
         self.scores = {"A": 0, "B": 0, "C": 0, "total": 0}
@@ -176,6 +179,8 @@ class GameEngine:
         for cid in self._fleet.all_slots():
             await self._fleet.send_command(cid, {"type": "speed", "coeff": 1.0})
             await self._fleet.send_command(cid, {"type": "light", "mode": 2})
+        if self.match_state == "idle" and epoch == self._epoch:
+            self._fleet.enable_pregame_drive()
 
     async def finish_match(self) -> None:
         self._epoch += 1
@@ -198,6 +203,8 @@ class GameEngine:
             if cmd == "match_start":
                 await self.start_match(str(raw.get("mode", self._config.game.default_mode)))
             elif cmd in ("match_pause", "estop_all"):
+                if self.match_state == "idle":
+                    self._epoch += 1
                 await self.pause_match()
                 await self._lock_all()
                 if cmd == "estop_all":

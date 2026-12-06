@@ -18,6 +18,9 @@ object TankProtocol {
     const val DEFAULT_RDK_HUB_HOST = "192.168.1.117"
     const val DISCOVER_REQUEST_MAGIC = "SPARKBOT_DISCOVER"
 
+    internal fun permitsManualDrive(matchState: String): Boolean =
+        matchState == "idle" || matchState == "running"
+
     val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true

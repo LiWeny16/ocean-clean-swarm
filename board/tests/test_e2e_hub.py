@@ -84,7 +84,7 @@ async def test_full_hub_ws_roundtrip(monkeypatch) -> None:
             car_msg = json.loads(await asyncio.wait_for(car_ws.recv(), timeout=2.0))
             assert car_msg == {"type": "set_car_id", "car_id": "A1"}
 
-            # 2. App binds A1 -> car receives display feedback; idle motion is blocked
+            # 2. App binds A1 -> the captain can drive while waiting to start.
             await app_ws.send(json.dumps({"type": "bind_car", "car_id": "A1"}))
             bind_ack = json.loads(await asyncio.wait_for(app_ws.recv(), timeout=2.0))
             assert bind_ack["ok"] is True
@@ -97,16 +97,18 @@ async def test_full_hub_ws_roundtrip(monkeypatch) -> None:
             assert select_fb["type"] == "emotion"
             assert select_fb["emotion"] == "loving"
 
-            await fleet.set_locked("A1", False)
             await app_ws.send(
                 json.dumps({"type": "move", "car_id": "A1", "x": 0.25, "y": 0.6})
             )
             forwarded = json.loads(await asyncio.wait_for(car_ws.recv(), timeout=2.0))
             assert forwarded == {
                 "type": "move",
-                "x": 0.0,
-                "y": 0.0,
-            }  # idle match cannot drive
+                "x": 0.25,
+                "y": 0.6,
+            }
+            assert engine.match_state == "idle"
+            assert engine.match_elapsed_s == 0.0
+            assert engine.scores["total"] == 0
 
             # 3. Arm registers and handles match_start spawn_trash commands
             await arm_ws.send(
@@ -156,6 +158,7 @@ async def test_full_hub_ws_roundtrip(monkeypatch) -> None:
                 )
             arm_task = asyncio.create_task(_auto_fulfill_spawns())
             await app_ws.send(json.dumps({"type": "match_start", "mode": "2p2ai"}))
+            assert json.loads(await asyncio.wait_for(car_ws.recv(), timeout=2.0)) == neutral
             spawned_types = await asyncio.wait_for(arm_task, timeout=4.0)
             assert spawned_types.count("foam") == 2
             assert spawned_types.count("bottle_cap") == 2

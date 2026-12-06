@@ -11,6 +11,15 @@ import org.junit.Test
 class TankProtocolTest {
 
     @Test
+    fun `manual driving is available before and during a match`() {
+        assertTrue(TankProtocol.permitsManualDrive("idle"))
+        assertTrue(TankProtocol.permitsManualDrive("running"))
+        for (state in listOf("preparing", "paused", "finished", "")) {
+            assertFalse(TankProtocol.permitsManualDrive(state))
+        }
+    }
+
+    @Test
     fun `dog emergency stop from the lobby needs no car selection`() {
         val command = TankProtocol.json.parseToJsonElement(TankProtocol.encodeDogEstop()).jsonObject
         assertEquals("estop", command["type"]?.jsonPrimitive?.content)
