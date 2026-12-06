@@ -17,37 +17,37 @@ class Cue:
 
 
 RULES = (
-    Cue("我是海港解说大瓜！蓝色循环，最多三位船长一起捞垃圾。蓝车会来捣乱。"),
-    Cue("右边绿区收泡沫，紫区收白网和绿网，红区收瓶盖。推错区得零分，还能推回来。",
+    Cue("我是主持人大瓜！选一辆地瓜号，把海洋垃圾推到对应回收区，再让车离开垃圾，让垃圾静止一秒半。"),
+    Cue("泡沫进绿色 A 区得2分，瓶盖进黄色 B 区得4分，渔网进红色 C 区得6分。错区得零分，可以推回来。",
         "scan", "think"),
     Cue("车身碰到外围珊瑚礁或漩涡，会红闪罚停三秒。恢复操作后，趁脱困保护赶紧驶离。",
         "shake_head", "concern"),
-    Cue("看裁判屏上的倒计时和积分。时间到，分最高的船长获胜。船长们，出发！",
+    Cue("时间到，按裁判积分排名。同分比正确回收的件数，件数也相同就并列。",
         "cheer_wiggle", "cheer"),
 )
 
 RULES_EN = (
-    Cue("I'm Dagua, your Blue Cycle host! Up to three captains push litter into the sorting zones. Watch out for the mischievous blue rover."),
-    Cue("Foam goes in the green zone, white and green nets in purple, and bottle caps in red. A wrong bin earns zero points.", "scan", "think"),
+    Cue("I'm Dagua, your Blue Cycle host! Pick a rover, push litter into its sorting zone, then leave it still for one and a half seconds."),
+    Cue("Foam in green A earns 2 points, bottle caps in yellow B earn 4, and fishing nets in red C earn 6. You can move an item out of a wrong bin and try again.", "scan", "think"),
     Cue("Touch the outer reef or whirlpool and your rover stops for three seconds. Use the recovery window to get clear.", "shake_head", "concern"),
-    Cue("The scoreboard shows your points and time left. Highest score wins. Ready, captains? Let's clean up!", "cheer_wiggle", "cheer"),
+    Cue("The highest score wins. Equal scores are ranked by items recycled. Teams also level on items share the rank.", "cheer_wiggle", "cheer"),
 )
 RULES_KO = (
-    Cue("안녕하세요, 블루 사이클 진행자 다과입니다. 최대 세 명이 쓰레기를 밀어서 분리합니다. 파란 차는 방해하러 올 거예요."),
-    Cue("초록 구역에는 스티로폼, 보라 구역에는 흰색과 초록색 그물, 빨간 구역에는 병뚜껑을 넣으세요. 잘못 넣으면 점수가 없습니다.", "scan", "think"),
+    Cue("안녕하세요, 블루 사이클 진행자 다과입니다. 차를 고르고 쓰레기를 분리 구역으로 민 다음 접촉을 떼고 1.5초 동안 멈춰 두세요."),
+    Cue("스티로폼은 초록 A 구역에서 2점, 병뚜껑은 노란 B 구역에서 4점, 그물은 빨간 C 구역에서 6점입니다. 잘못 넣으면 옮겨서 다시 시도할 수 있어요.", "scan", "think"),
     Cue("암초나 소용돌이에 닿으면 차가 삼 초 동안 멈춥니다. 다시 움직일 수 있을 때 빠져나오세요.", "shake_head", "concern"),
-    Cue("점수판에 남은 시간이 표시됩니다. 시간이 끝났을 때 점수가 가장 높은 사람이 이겨요!", "cheer_wiggle", "cheer"),
+    Cue("시간이 끝나면 점수가 높은 차가 이겨요. 동점이면 수거한 개수를 비교하고 개수도 같으면 공동 순위예요.", "cheer_wiggle", "cheer"),
 )
 
 INTRO = Cue("我是大瓜，蓝色循环的海港解说。我会报比分，也能看看面前有什么。想玩的话，问我游戏规则！")
 INTRO_EN = Cue("I'm Dagua, the Blue Cycle host. I can explain the rules, call the score, or look around the arena with you.")
 AWAKE = Cue("大瓜在。说吧，船长！")
 AWAKE_EN = Cue("I'm here, captain. Go ahead!")
-_WAKE = re.compile(r"^[\W_]*(?:(?P<zh>大[\W_]*瓜[\W_]*大[\W_]*瓜)|he[iy][\W_]*sirie?(?![a-z])|헤이\s*시리)[\W_]*", re.IGNORECASE)
+_WAKE = re.compile(r"^[\W_]*(?:(?P<zh>大[\W_]*(?P<name>[瓜头])[\W_]*大[\W_]*(?P=name))|he[iy][\W_]*sirie?(?![a-z])|헤이\s*시리)[\W_]*", re.IGNORECASE)
 DIALOGUE_IDLE_S = 18.0
 
 HOST_SYSTEM = (
-    "你是蓝色循环海洋清理游戏的机器狗主持人，名字叫大瓜（Dagua）。"
+    "你叫大瓜（Dagua），始终担任蓝色循环海洋清理游戏的主持人和实时解说。"
     "你活泼、幽默、友好。用提问者当前使用的语言回答，英文提问用英语，中文提问用中文。"
     "回答用自然口语，最多两句，中文不超过八十字，英文不超过四十词。"
     "比赛事实以给出的裁判信息为准，无法确认时直说。不要编造得分、赛果或人的姓名。"
@@ -57,10 +57,6 @@ HOST_SYSTEM = (
 _TRASH_COUNTS = (("foam_count", "泡沫"), ("fishing_net_count", "渔网"), ("bottle_cap_count", "瓶盖"))
 _NUMBER = {f"A{i}": f"地瓜{i}号" for i in range(1, 5)}
 _VOICE_COMMANDS = {
-    "host_on": ("进入主持人模式", "进入主持模式", "开启主持人模式", "恢复主持", "开始主持",
-                "enter host mode", "start hosting", "resume hosting", "host mode on", "진행자 모드 켜 줘", "진행자 모드 시작"),
-    "host_off": ("退出主持人模式", "退出主持模式", "关闭主持人模式", "停止主持", "暂停主持",
-                 "exit host mode", "stop hosting", "leave host mode", "host mode off", "진행자 모드 꺼 줘", "진행자 모드 종료"),
     "follow": ("跟着我", "跟我走", "跟随我", "开始跟随", "follow me", "come with me", "start following me", "따라와", "나를 따라와"),
     "follow_stop": ("取消跟随", "停止跟随", "停下", "别跟了", "别跟着我", "不用跟我了",
                     "stop following", "stop following me", "cancel follow", "cancel following", "따라오지 마", "따라오기 중지"),
@@ -90,7 +86,7 @@ class WakeWord:
             self.open(now)
             request = text[match.end():].strip()
             return request or (AWAKE if match.group("zh") else AWAKE_EN)
-        if self.active(now):
+        if self.active(now) or speech_intent(text) == "rules":
             self.open(now)
             return text
         return None
@@ -155,8 +151,12 @@ def immediate_command(text: str) -> str | None:
 
 def speech_intent(text: str) -> str:
     key = speech_key(text)
+    if key == "规则":
+        return "rules"
     phrases = (
-        ("rules", ("游戏规则", "规则是什么", "规则是啥", "玩法", "怎么玩", "怎么计分", "怎么开始",
+        ("rules", ("游戏规则", "比赛规则", "规则是什么", "规则是啥", "什么规则", "讲讲规则", "介绍规则", "讲一下规则",
+                   "讲解规则", "介绍一下规则", "讲规则", "说说规则",
+                   "玩法", "怎么玩", "咋玩", "怎么计分", "怎么算分", "怎么得分", "怎么开始",
                    "how do i play", "how to play", "how do we play", "game rules", "what are the rules", "explain the rules",
                    "게임 규칙", "어떻게 하는", "규칙이 뭐")),
         ("face", ("认识我", "我是谁", "面前是谁", "能认出我", "do you know me", "who am i", "recognize me", "내가 누군지 알아")),
@@ -166,7 +166,8 @@ def speech_intent(text: str) -> str:
         ("score", ("比分", "谁领先", "谁赢", "还剩多久", "还有多久", "多少分", "得了几分", "比赛开始了吗",
                    "the score", "who is winning", "who won", "how much time", "who is ahead", "has the match started",
                    "현재 점수", "누가 이기고", "시간이 얼마나")),
-        ("intro", ("你是谁", "你叫什么", "自我介绍", "who are you", "what is your name", "introduce yourself")),
+        ("intro", ("你是谁", "你叫什么", "自我介绍", "主持人模式", "主持模式", "who are you", "what is your name",
+                   "introduce yourself", "host mode", "start hosting", "stop hosting", "진행자 모드")),
         ("capabilities", ("你会什么", "你能做什么", "有什么功能", "工具列表",
                           "what can you do", "what tools", "your capabilities")),
     )
@@ -177,9 +178,29 @@ def _points(snapshot: dict[str, Any], car: str) -> int:
     return max(0, int(snapshot.get("cars", {}).get(car, {}).get("score", 0)))
 
 
-def _is_player(slot: dict[str, Any]) -> bool:
-    mode = slot.get("control_mode")
-    return mode == "human" or (mode != "ai" and slot.get("role") == "player")
+def leader_line(snapshot: dict, *, en: bool = False) -> str:
+    """Use the referee's ranks, including its item-count tiebreaker."""
+    winners = [r for r in snapshot.get("leaderboard", []) if r.get("rank") == 1
+               and r.get("car_id") in _NUMBER and isinstance(r.get("score"), int)]
+    finished = snapshot.get("match_state") == "finished"
+    if not winners:
+        if finished:
+            return "Waiting for the official result." if en else "等待裁判公布名次。"
+        return ""
+    points = winners[0]["score"]
+    if points == 0:
+        return "No points scored." if en else "本场没有得分。"
+    cars = [r["car_id"] for r in winners]
+    if en:
+        names = " and ".join(f"Rover {car[1:]}" for car in cars)
+        if len(cars) > 1:
+            return f"{names} share first place with {points} points each."
+        outcome = "wins" if finished else "leads"
+        return f"{names} {outcome} with {points} points."
+    names = "、".join(_NUMBER[car] for car in cars)
+    if len(cars) > 1:
+        return f"{names}同积{points}分，并列第一。"
+    return f"{names}以{points}分夺冠！" if finished else f"{names}以{points}分领先。"
 
 
 def status_line(snapshot: dict[str, Any] | None, *, en: bool = False) -> str:
@@ -190,24 +211,22 @@ def status_line(snapshot: dict[str, Any] | None, *, en: bool = False) -> str:
         return "The referee is waiting for the captains to get ready." if en else "这局还没开赛，裁判正在等船长们就位。"
     if phase == "preparing":
         return "The referee is setting up the arena." if en else "裁判正在准备场地，准备好就开赛。"
+    if phase == "finished":
+        return ("Time's up! " if en else "比赛结束！") + leader_line(snapshot, en=en)
     seats = snapshot.get("cars", {})
-    active = [car for car in _NUMBER if _is_player(seats.get(car, {})) and
-              (seats[car].get("claimed_by") or _points(snapshot, car))]
+    active = [car for car in _NUMBER if car in seats and
+              (seats[car].get("online") or seats[car].get("claimed_by") or _points(snapshot, car))]
     left = max(0, int(math.ceil(float(snapshot.get("remaining_s", 0)))))
     if en:
         scores = ", ".join(f"Rover {car[1:]} has {_points(snapshot, car)} points" for car in active) or "No points yet"
-        if phase == "finished":
-            return f"Time's up! {scores}."
         if phase == "paused":
             return f"The match is paused. {scores}."
-        return f"{left} seconds left. {scores}."
+        return f"{left} seconds left. {scores}. {leader_line(snapshot, en=True)}".rstrip()
     scores = "，".join(f"{_NUMBER[car]}{_points(snapshot, car)}分" for car in active)
-    scores = scores or "目前还没有玩家得分"
-    if phase == "finished":
-        return f"比赛结束了。裁判记录是，{scores}。"
+    scores = scores or "没有计分记录"
     if phase == "paused":
         return f"比赛暂停。当前{scores}。"
-    return f"还有{left}秒。当前{scores}。"
+    return f"还有{left}秒。当前{scores}。{leader_line(snapshot)}"
 
 
 def match_cues(previous: dict | None, current: dict) -> list[Cue]:
@@ -219,22 +238,26 @@ def match_cues(previous: dict | None, current: dict) -> list[Cue]:
     before = previous.get("cars", {})
     now = current.get("cars", {})
     awarded = []
-    players = [car for car in _NUMBER if _is_player(now.get(car, {}))]
-    for car in players:
+    cars = [car for car in _NUMBER if car in before and car in now]
+    for car in cars:
+        if "score" not in before[car] or "score" not in now[car]:
+            continue
         delta = _points(current, car) - _points(previous, car)
         if delta <= 0:
             continue
         kinds = [name for key, name in _TRASH_COUNTS
                  if now.get(car, {}).get(key, 0) > before.get(car, {}).get(key, 0)]
-        prop = f"回收{'和'.join(kinds)}" if kinds else "成功完成回收"
-        awarded.append(f"{_NUMBER[car]}{prop}，加{delta}分")
+        prop = f"回收{'和'.join(kinds)}" if kinds else "得分"
+        awarded.append(f"{_NUMBER[car]}{prop}，加{delta}分，现在{_points(current, car)}分")
+    cues = []
     if awarded:
-        return [Cue("！".join(awarded) + "！这片海又轻松了一点！", "cheer_wiggle", "cheer")]
-    for car in players:
-        if car not in before or car not in now:
-            continue
-        if before[car].get("penalty_state") != "PENALTY" and now[car].get("penalty_state") == "PENALTY":
-            return [Cue(f"{_NUMBER[car]}触险停船。别急，等保护亮了再开出去！", "shake_head", "concern")]
+        cues.append(Cue("！".join(awarded) + "！", "cheer_wiggle", "cheer"))
+    penalized = [_NUMBER[car] for car in cars if before[car].get("penalty_state") != "PENALTY"
+                 and now[car].get("penalty_state") == "PENALTY"]
+    if penalized:
+        cues.append(Cue(f"{'、'.join(penalized)}触险，红灯罚停三秒。", "shake_head", "concern"))
     if float(previous.get("remaining_s", 0)) > 15 >= float(current.get("remaining_s", 0)) > 0:
-        return [Cue("最后十五秒！能多捞一件，今天的海龟就多笑一下！", "nod", "cheer")]
-    return []
+        cues.append(Cue("最后十五秒！" + leader_line(current), "nod", "cheer"))
+    elif not cues and int(previous.get("elapsed_s", 0)) // 30 < int(current.get("elapsed_s", 0)) // 30:
+        cues.append(Cue(status_line(current), "nod", "think"))
+    return cues

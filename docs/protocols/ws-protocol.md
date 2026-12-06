@@ -214,8 +214,8 @@ v2 不兼容旧垃圾枚举和倍率：删除 `plastic/net/bonus`、`multiplier`
 
 ## 四、机器狗反馈通道 (`/ws/dog` · Vbot `192.168.1.116`)
 
-- **机器狗上线注册 `dog_register`**：`{"type": "dog_register", "dog_id": "vbot", "loco_action": "RL_TROT"}`
-- 主持模式会在注册时加上 `"host_control": true`。主控发 `{"type":"dog_control","action":"sync"}` 同步初始状态，或发 `stop`、`resume` 急停和恢复。狗端立即处理控制消息，并以 `{"type":"dog_control_ack","action":"stop","stopped":true}` 回传状态。急停跨重连保持，恢复需要管理员发 `dog_resume` 并收到狗端确认。
+- 常驻主持 Worker 以 `{"type":"dog_register","dog_id":"vbot","loco_action":"RL_TROT","host_control":true}` 注册。`loco_action` 取自狗机实际报告。
+- 主控发 `{"type":"dog_control","action":"sync"}` 同步初始状态，或发 `stop`、`resume` 急停和恢复。狗端立即处理控制消息，并以 `{"type":"dog_control_ack","action":"stop","stopped":true}` 回传状态。急停跨重连保持，恢复需要管理员发 `dog_resume` 并收到狗端确认。
 - **RDK 下发游戏进度反馈 `dog_react`**（同时支持从 `/ws/app` 触发测试）：
 ```json
 {

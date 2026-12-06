@@ -8,7 +8,6 @@ import json
 import logging
 import threading
 import time
-from typing import Any
 
 import rclpy
 from function_msgs.srv import SetSpeak
@@ -67,8 +66,7 @@ class VbotRosBridge(Node):
         self.light_cli = self.create_client(LightControl, "/light_node/control")
         self.head_cli = self.create_client(HeadAction, "/head_action")
         self.posture_cli = self.create_client(LowlevelAction, "/sm/action/lowlevel")
-        self.arena_host: ArenaHost | None = None
-        self._busy_lock = threading.Lock()
+        self.arena_host: ArenaHost
 
     def _on_loco(self, msg: LocomotionStatus) -> None:
         self.loco_action = msg.current_action
@@ -200,69 +198,6 @@ class VbotRosBridge(Node):
         req.target_angles = [float(pitch), float(yaw)]
         self.head_cli.call_async(req)
 
-    def _publish_twist_burst(self, wz: float, duration_s: float) -> None:
-        end_t = time.monotonic() + duration_s
-        msg = Twist()
-        msg.angular.z = float(wz)
-        while time.monotonic() < end_t:
-            self.vel_pub.publish(msg)
-            time.sleep(0.05)
-
-    def execute_reaction(self, cmd: dict[str, Any]) -> None:
-        if self.arena_host:
-            self.arena_host.react(cmd)
-            return
-        if not self._busy_lock.acquire(blocking=False):
-            logger.info("Reaction skipped while previous animation is running")
-            return
-        try:
-            req_id = str(cmd.get("req_id", f"dog_{int(time.time()*1000)}"))
-            volume = int(cmd.get("volume", 95))
-            text = str(cmd.get("text", ""))
-            emotion_mode = int(cmd.get("emotion_mode", 81))
-            led_rgb = list(cmd.get("led_rgb", [0, 255, 120]))
-            led_mode = int(cmd.get("led_mode", 3))
-            motion = str(cmd.get("motion", "nod"))
-            allow_loco = bool(cmd.get("allow_locomotion", True))
-
-            self.set_volume(volume)
-            self.set_light(led_rgb, led_mode, f"{req_id}_led", duration_ms=3000)
-            self.play_emotion(emotion_mode, f"{req_id}_emo", duration_ms=3500)
-            if text:
-                self.speak(text, f"{req_id}_tts")
-                if self.commentary:
-                    self.commentary.after_speech(
-                        str(cmd.get("event", "")),
-                        text,
-                        lambda remark: self.speak(remark, f"{req_id}_commentary"),
-                    )
-
-            if motion == "nod":
-                self._move_head(0.24, 0.0, f"{req_id}_h1", 300)
-                time.sleep(0.32)
-                self._move_head(-0.10, 0.0, f"{req_id}_h2", 300)
-                time.sleep(0.32)
-                self._move_head(0.0, 0.0, f"{req_id}_h3", 300)
-            elif motion == "shake_head":
-                for idx, yaw in enumerate((0.35, -0.35, 0.28, 0.0)):
-                    self._move_head(0.05, yaw, f"{req_id}_hs{idx}", 260)
-                    time.sleep(0.28)
-            elif motion == "droop":
-                self._move_head(-0.32, 0.0, f"{req_id}_hd1", 600)
-                time.sleep(1.5)
-                self._move_head(0.0, 0.0, f"{req_id}_hd2", 400)
-            elif motion == "cheer_wiggle":
-                self._move_head(0.28, 0.0, f"{req_id}_hc1", 300)
-                if allow_loco and self.loco_action == "RL_TROT":
-                    self._publish_twist_burst(0.95, 0.25)
-                    self._publish_twist_burst(-0.95, 0.25)
-                    self._publish_twist_burst(0.0, 0.20)
-                else:
-                    time.sleep(0.5)
-                self._move_head(0.0, 0.0, f"{req_id}_hc2", 300)
-        finally:
-            self._busy_lock.release()
-
 
 async def ws_loop(hub_url: str, node: VbotRosBridge) -> None:
     while True:
@@ -275,7 +210,7 @@ async def ws_loop(hub_url: str, node: VbotRosBridge) -> None:
                             "type": "dog_register",
                             "dog_id": "vbot",
                             "loco_action": node.loco_action,
-                            "host_control": node.arena_host is not None,
+                            "host_control": True,
                         }
                     )
                 )
@@ -285,7 +220,7 @@ async def ws_loop(hub_url: str, node: VbotRosBridge) -> None:
                     data = json.loads(raw)
                     if data.get("type") == "dog_control":
                         action = data.get("action")
-                        if node.arena_host and action in ("stop", "resume", "sync"):
+                        if action in ("stop", "resume", "sync"):
                             enabled = node.arena_host.control(action)
                             await ws.send(json.dumps({"type": "dog_control_ack", "action": action, "stopped": not enabled}))
                     elif data.get("type") == "dog_react":
@@ -296,7 +231,7 @@ async def ws_loop(hub_url: str, node: VbotRosBridge) -> None:
                             data.get("volume"),
                             data.get("text"),
                         )
-                        threading.Thread(target=node.execute_reaction, args=(data,), daemon=True).start()
+                        threading.Thread(target=node.arena_host.react, args=(data,), daemon=True).start()
                         await ws.send(
                             json.dumps(
                                 {
@@ -307,8 +242,7 @@ async def ws_loop(hub_url: str, node: VbotRosBridge) -> None:
                             )
                         )
         except Exception as exc:
-            if node.arena_host:
-                node.arena_host.control("hold")
+            node.arena_host.control("hold")
             logger.warning("Hub connection lost (%s); reconnecting in 2s...", exc)
             await asyncio.sleep(2.0)
 
@@ -316,15 +250,14 @@ async def ws_loop(hub_url: str, node: VbotRosBridge) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Vbot Robot Dog WebSocket Worker")
     parser.add_argument("--hub", default="ws://192.168.1.117:8765/ws/dog")
-    parser.add_argument("--arena-host", action=argparse.BooleanOptionalAction, default=True,
-                        help="Run Vbot as the Blue Cycle host")
+    # Older launch scripts can still pass either spelling. All workers host the arena.
+    parser.add_argument("--arena-host", "--no-arena-host", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
     rclpy.init()
     node = VbotRosBridge()
-    if args.arena_host:
-        node.arena_host = ArenaHost(node, node.commentary, args.hub)
+    node.arena_host = ArenaHost(node, node.commentary, args.hub)
     spin_thread = threading.Thread(target=rclpy.spin, args=(node,), daemon=True)
     spin_thread.start()
 
@@ -333,8 +266,7 @@ def main() -> None:
     except KeyboardInterrupt:
         pass
     finally:
-        if node.arena_host:
-            node.arena_host.close()
+        node.arena_host.close()
         if node.commentary:
             node.commentary.close()
         node.destroy_node()

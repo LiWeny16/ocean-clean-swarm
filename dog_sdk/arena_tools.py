@@ -40,7 +40,7 @@ TOOLS = {
     tool["function"]["name"]: tool for tool in (
         _tool("get_game_state", "Read official phase, timer, human scores and recent referee events."),
         _tool("get_game_rules", "Read Blue Cycle rules, sorting zones and penalties."),
-        _tool("get_host_state", "Read host mode, voice language support, and whether Dagua is currently following."),
+        _tool("get_host_state", "Read voice availability and whether Dagua is currently following."),
         _tool("look_at_scene", "Take one fresh dog-camera frame to answer a question about the visible scene."),
         _tool("scan_objects", "Use local YOLO to count visible people and list nearby objects."),
         _tool("identify_speaker", "Check the front-facing speaker against the device's enrolled captain list."),
@@ -48,25 +48,22 @@ TOOLS = {
               {"gesture": {"type": "string", "enum": list(GESTURES)}}),
         _tool("start_follow", "Begin following the requester after they explicitly ask to be followed and the arena is clear."),
         _tool("stop_follow", "Immediately release the current following target."),
-        _tool("set_host_mode", "Enter or leave arena host mode on an explicit request.",
-              {"enabled": {"type": "boolean"}}),
         _tool("list_tools", "List the capabilities Dagua can use during conversation."),
     )
 }
 
 CAPABILITY_LINE = (
     "我能报比分、读秒、讲规则，用自己的相机看现场、数人和辨认登记过的船长，"
-    "也能跟着你走、取消跟随、做动作、切换主持模式。"
+    "也能跟着你走、取消跟随或做动作。"
 )
 CAPABILITY_EN = (
     "I can call the score, explain the rules, look around, count people, recognize enrolled captains, "
-    "follow you, stop, perform gestures, or switch host mode."
+    "follow you, stop following, and perform gestures."
 )
 
 _ACTIONS = {
     "start_follow": "follow",
     "stop_follow": "follow_stop",
-    "set_host_mode": {"host_on", "host_off"},
 }
 
 
@@ -84,8 +81,7 @@ def select_tools(text: str, intent: str) -> list[dict]:
     if any(speech_key(word) in key for words in GESTURES.values() for word in words):
         names.append("play_gesture")
     if command := immediate_command(text):
-        names.extend(name for name, expected in _ACTIONS.items()
-                     if command == expected or isinstance(expected, set) and command in expected)
+        names.extend(name for name, expected in _ACTIONS.items() if command == expected)
     if any(word in key for word in ("主持状态", "你在跟随", "whatareyoudoing", "areyoufollowing", "hoststatus")):
         names.append("get_host_state")
     if any(word in key for word in ("刚才", "谁得分", "小车在哪", "蓝车在哪", "剩下的垃圾",
@@ -116,11 +112,6 @@ def checked_args(call: ToolCall, utterance: str) -> dict[str, Any] | None:
         )
         negate = any(word in key for word in ("别", "不要", "不用", "donot", "dont", "never", "하지마"))
         return args if safe and not negate and any(speech_key(word) in key for word in GESTURES[gesture]) else None
-    if call.name == "set_host_mode":
-        if set(args) != {"enabled"} or type(args["enabled"]) is not bool:
-            return None
-        expected = "host_on" if args["enabled"] else "host_off"
-        return args if immediate_command(utterance) == expected else None
     if call.name in ("start_follow", "stop_follow") and immediate_command(utterance) != _ACTIONS[call.name]:
         return None
     return {} if not args else None

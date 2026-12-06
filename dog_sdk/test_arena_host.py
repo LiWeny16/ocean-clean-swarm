@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import itertools
+import json
 import queue
 import tempfile
 import threading
@@ -12,7 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from arena_host import ArenaHost, Priority, SpeechClock, _matches_playback
-from arena_presenter import AWAKE, AWAKE_EN, Cue, WakeWord, match_cues, speakable_segments
+from arena_presenter import AWAKE, AWAKE_EN, RULES, Cue, WakeWord, match_cues, speakable_segments, status_line
 from arena_tools import TOOLS, checked_args, select_tools
 from model_commentary import ToolCall
 
@@ -20,7 +21,7 @@ from model_commentary import ToolCall
 class DialogueTests(unittest.TestCase):
     def test_wake_keeps_multiple_follow_ups_until_silence(self):
         voice = WakeWord()
-        self.assertIsNone(voice.accept("什么规则", 1))
+        self.assertIsNone(voice.accept("今天天气怎么样", 1))
         self.assertIs(voice.accept("大瓜，大瓜！", 2), AWAKE)
         self.assertEqual(voice.accept("怎么玩", 9), "怎么玩")
         self.assertEqual(voice.accept("再讲一下危险区", 16), "再讲一下危险区")
@@ -29,6 +30,7 @@ class DialogueTests(unittest.TestCase):
         self.assertIsNone(voice.accept("你是谁", 49))
         self.assertEqual(voice.accept("hei siri, what can you see", 52), "what can you see")
         self.assertIs(voice.accept("HEY SIRIE", 55), AWAKE_EN)
+        self.assertEqual(voice.accept("大头，大头！现在比分多少", 90), "现在比分多少")
 
     def test_stream_flushes_a_clause_without_waiting_for_next(self):
         finished = threading.Event()
@@ -56,7 +58,7 @@ class DialogueTests(unittest.TestCase):
         clock.feed(SimpleNamespace(payload_type=13, session_id=3))
         self.assertTrue(clock.finished.is_set())
 
-    def test_only_referee_confirmed_human_score_triggers_commentary(self):
+    def test_live_scores_report_every_scoring_car_once(self):
         previous = {"match_state": "running", "elapsed_s": 1, "remaining_s": 90,
                     "cars": {"A1": {"control_mode": "ai", "score": 0},
                              "A4": {"control_mode": "human", "score": 1}}}
@@ -65,8 +67,31 @@ class DialogueTests(unittest.TestCase):
             "A4": {"control_mode": "human", "score": 6, "bottle_cap_count": 1},
         }}
         cue, = match_cues(previous, updated)
-        self.assertIn("地瓜4号回收瓶盖，加5分", cue.text)
+        self.assertIn("地瓜1号得分，加12分，现在12分", cue.text)
+        self.assertIn("地瓜4号回收瓶盖，加5分，现在6分", cue.text)
         self.assertEqual(match_cues(updated, updated), [])
+        self.assertEqual(match_cues(None, updated), [])
+        self.assertEqual(match_cues(updated, previous), [])
+        self.assertEqual(match_cues({**previous, "match_state": "paused"}, updated), [])
+
+    def test_final_uses_official_rank_including_tiebreak_and_draw(self):
+        rows = [{"car_id": "A1", "rank": 2, "score": 8}, {"car_id": "A3", "rank": 1, "score": 8}]
+        final = {"match_state": "finished", "leaderboard": rows}
+        self.assertEqual(status_line(final), "比赛结束！地瓜3号以8分夺冠！")
+        rows[0]["rank"] = 1
+        self.assertIn("地瓜1号、地瓜3号同积8分，并列第一", status_line(final))
+        for row in rows:
+            row["score"] = 0
+        self.assertIn("没有得分", status_line(final))
+        self.assertIn("等待裁判", status_line({"match_state": "finished"}))
+
+    def test_clock_and_score_use_referee_state(self):
+        snap = {"match_state": "running", "elapsed_s": 59, "remaining_s": 41,
+                "cars": {"A2": {"score": 4}}, "leaderboard": [{"rank": 1, "car_id": "A2", "score": 4}]}
+        cue, = match_cues(snap, {**snap, "elapsed_s": 60, "remaining_s": 40})
+        self.assertIn("还有40秒", cue.text)
+        self.assertIn("地瓜2号以4分领先", cue.text)
+        self.assertEqual(match_cues({**snap, "remaining_s": 15}, {**snap, "remaining_s": 14}), [])
 
 
 class ToolTests(unittest.TestCase):
@@ -109,7 +134,7 @@ def test_host():
     host._turn = None
     host._voice_ready = True
     host._stopped = False
-    host._host_enabled = True
+    host._snapshot = None
     host._stop_generation = 0
     host._latched = False
     host._inhibited = False
@@ -139,6 +164,43 @@ def test_host():
 
 
 class HostControlTests(unittest.TestCase):
+    def test_direct_rules_question_uses_official_sorting_rules(self):
+        host = test_host()
+        host._hear("这个游戏怎么玩")
+        question = host._jobs.get_nowait()[-1]
+        self.assertEqual(tuple(host._answer(question, threading.Event())), RULES)
+        map_path = Path(__file__).resolve().parents[1] / "board/config/maps/blue_cycle.json"
+        rules = json.loads(map_path.read_text(encoding="utf-8"))
+        text = "".join(c.text for c in RULES)
+        labels = {"foam": "泡沫进绿色 A 区", "bottle_cap": "瓶盖进黄色 B 区", "fishing_net": "渔网进红色 C 区"}
+        for zone in rules["scoring_zones"]:
+            self.assertIn(f"{labels[zone['trash_type']]}得{zone['score']}分", text)
+        host.model.stream_dialogue.assert_not_called()
+        host._hear("退出主持人模式")
+        host._jobs.get_nowait()
+        self.assertNotIn("set_host_mode", TOOLS)
+        host.react({"event": "welcome"})
+        self.assertIn("开赛", host._jobs.get_nowait()[-1].text)
+
+    def test_victory_replaces_queued_calls_with_the_latest_referee_result(self):
+        host = test_host()
+        host._jobs = queue.PriorityQueue(maxsize=1)
+        host._enqueue(Priority.COMMENTARY, Cue("还有十五秒"))
+        host._read_snapshot = Mock(return_value={"match_state": "finished",
+                                   "leaderboard": [{"rank": 1, "car_id": "A2", "score": 10}]})
+        host.react({"event": "victory", "text": "旧比分"})
+        job = host._jobs.get_nowait()
+        self.assertEqual(job[0], Priority.MATCH)
+        self.assertIn("地瓜2号以10分夺冠", job[-1].text)
+        self.assertTrue(host._jobs.empty())
+        host._read_snapshot.side_effect = OSError("offline")
+        host.react({"event": "victory"})
+        self.assertIn("等待裁判", host._jobs.get_nowait()[-1].text)
+        host._stopped = True
+        host._hear("这个游戏怎么玩")
+        host.react({"event": "victory"})
+        self.assertTrue(host._jobs.empty())
+
     def test_partial_barges_in_then_final_opens_conversation(self):
         host = test_host()
         cancel = threading.Event()

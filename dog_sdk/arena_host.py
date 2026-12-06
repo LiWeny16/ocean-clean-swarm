@@ -31,6 +31,7 @@ LATCH = Path(__file__).with_name("arena_host.estop")
 
 
 class Priority(IntEnum):
+    MATCH = -1
     AUDIENCE = 0
     REFEREE = 1
     COMMENTARY = 2
@@ -76,7 +77,7 @@ _DIRECT_EN = {
     "lie down": Cue("I'll watch from down here.", "laydown"),
 }
 _REACTIONS = {
-    "welcome": Cue("海港开船！船长们，快去捞垃圾，也记得提防蓝车！", "nod", "welcome"),
+    "welcome": Cue("蓝色循环开赛！船长们出发，大瓜来报分！", "nod", "welcome"),
     "cheer": Cue("新船长到港！请放心，海龟已经把吃瓜位置占好了。", "cheer_wiggle", "cheer"),
     "encourage": Cue("船长稳住，装满垃圾的海面才是我们的对手。", "nod"),
     "taunt": Cue("蓝车又来抢镜了！各位船长，给镜头留点好看的。", "scan", "think"),
@@ -173,7 +174,6 @@ class ArenaHost:
         self._closed = threading.Event()
         self._stopped = True
         self._stop_generation = 0
-        self._host_enabled = True
         self._voice_ready = False
         self._latched = LATCH.is_file()
         self._inhibited = self._latched
@@ -268,11 +268,7 @@ class ArenaHost:
         self._partial_wake_at = None
         if self._input:
             self._input.discard()
-        while True:
-            try:
-                self._jobs.get_nowait()
-            except queue.Empty:
-                break
+        self._discard_jobs()
         if self._follow:
             self._follow.stop()
         self.bridge.stop_host_outputs()
@@ -340,18 +336,48 @@ class ArenaHost:
         if event == "welcome":
             if self._follow:
                 self._follow.stop()
-            cue = _REACTIONS[event]
+            self._enqueue(Priority.MATCH, _REACTIONS[event])
+            return
         elif event == "victory":
-            winners = str(cmd.get("text") or "").strip()
-            cue = Cue(winners or "时间到，各位船长辛苦了。海洋清理收工！", "cheer_wiggle", "cheer")
+            with self._guard:
+                if self._stopped or self._closed.is_set():
+                    return
+                scope = self._cancel
+            snap = self._fresh_snapshot()
+            if not snap or snap.get("match_state") != "finished":
+                try:
+                    snap = self._read_snapshot()
+                except (OSError, ValueError, TypeError):
+                    snap = None
+            if snap and snap.get("match_state") == "finished":
+                line = status_line(snap)
+            elif snap and snap.get("match_state") in ("running", "preparing"):
+                return
+            else:
+                line = "比赛结束，等待裁判公布名次。"
+            with self._guard:
+                if scope.is_set() or self._stopped or self._closed.is_set():
+                    return
+                self._enqueue(Priority.MATCH, Cue(line, "cheer_wiggle", "cheer"))
+            return
         else:
             cue = _REACTIONS.get(event, _REACTIONS["encourage"])
         self._enqueue(Priority.REFEREE, cue)
 
-    def _enqueue(self, priority: Priority, item: Cue | str, *, mode_feedback: bool = False) -> None:
-        with self._guard:
-            if self._stopped or self._closed.is_set() or not (self._host_enabled or mode_feedback):
+    def _discard_jobs(self) -> None:
+        while True:
+            try:
+                self._jobs.get_nowait()
+            except queue.Empty:
                 return
+
+    def _enqueue(self, priority: Priority, item: Cue | str) -> None:
+        with self._guard:
+            if self._stopped or self._closed.is_set():
+                return
+            if priority == Priority.MATCH:
+                self._interrupt()
+                self._discard_jobs()
             try:
                 self._jobs.put_nowait((priority, next(self._counter), time.monotonic(), self._cancel,
                                        self._audience_revision, item))
@@ -406,8 +432,7 @@ class ArenaHost:
                     self._request_gaze(now)
                 return
             if self._turn and (command == "quiet" or key in ("停一下", "等等", "wait")):
-                if self._host_enabled:
-                    self._wake.open(now)
+                self._wake.open(now)
                 self._interrupt()
                 return
             if self._wake.active(now) and (command or key == "停" or self._conversation_candidate(key, now, final=False)):
@@ -448,22 +473,15 @@ class ArenaHost:
                     self._request_gaze(now)
                 self._partial_wake_at = None
             if isinstance(request, Cue):
-                self._enqueue(Priority.AUDIENCE, request, mode_feedback=True)
+                self._enqueue(Priority.AUDIENCE, request)
                 return
             command = immediate_command(request)
-            if command in ("host_on", "host_off"):
-                enabled = command == "host_on"
-                self._set_host_mode(enabled, english(request), korean(request))
-            elif command == "follow_stop":
+            if command == "follow_stop":
                 self._cancel_follow(english(request))
             elif command == "quiet":
                 return
-            elif self._host_enabled:
-                self._enqueue(Priority.AUDIENCE, request)
             else:
-                line = ("Host mode is off. Wake me and ask me to start hosting." if english(request) else
-                        "大瓜在休息。想继续的话，叫我进入主持人模式。")
-                self._enqueue(Priority.AUDIENCE, Cue(line, "none"), mode_feedback=True)
+                self._enqueue(Priority.AUDIENCE, request)
 
     def _request_gaze(self, now: float) -> None:
         if self._follow and self._follow.active:
@@ -540,20 +558,6 @@ class ArenaHost:
             logger.info("Arena host oriented toward speaker (%s %.1f degrees)", source, self._gaze_yaw * 57.3)
         return True
 
-    def _set_host_mode(self, enabled: bool, en: bool, ko: bool = False) -> None:
-        if self._host_enabled != enabled:
-            self._host_enabled = enabled
-            self._clear_turns()
-            self._cancel = threading.Event()
-            logger.info("Arena presenter %s by audience", "enabled" if enabled else "paused")
-        if enabled:
-            line = "I'm back on the mic, captains." if en else "大瓜回到解说席。船长们，我在！"
-            cue = Cue("다시 진행을 시작할게요." if ko else line)
-        else:
-            line = "Host mode is off." if en else "大瓜先休息。"
-            cue = Cue("진행자 모드를 종료합니다." if ko else line, "none")
-        self._enqueue(Priority.AUDIENCE, cue, mode_feedback=True)
-
     def _cancel_follow(self, en: bool) -> None:
         if self._follow:
             self._follow.stop()
@@ -566,7 +570,7 @@ class ArenaHost:
     def _can_follow(self) -> bool:
         snapshot = self._fresh_snapshot()
         return bool(snapshot and snapshot.get("match_state") in ("idle", "finished")
-                    and self._host_enabled and not self._stopped and not self._cancel.is_set()
+                    and not self._stopped and not self._cancel.is_set()
                     and self.bridge.loco_action == "RL_TROT")
 
     def _follow_block(self) -> str | None:
@@ -593,20 +597,23 @@ class ArenaHost:
             if self._clock:
                 self._clock.feed(message)
 
+    def _read_snapshot(self) -> dict:
+        with self._http.open(self._arena_url, timeout=1.0) as response:
+            snap = json.loads(response.read(128 * 1024))
+        if not isinstance(snap, dict) or snap.get("type") != "arena_state":
+            raise ValueError("Expected arena_state from the referee")
+        return snap
+
     def _poll(self) -> None:
         previous = None
         while not self._closed.wait(0.32):
             try:
-                with self._http.open(self._arena_url, timeout=1.0) as response:
-                    snap = json.loads(response.read(128 * 1024))
-                if snap.get("type") != "arena_state":
-                    continue
+                snap = self._read_snapshot()
                 self._snapshot = time.monotonic(), snap
                 for cue in match_cues(previous, snap):
                     with self._guard:
                         self._events.append((time.monotonic(), cue.text))
-                        if self._turn is None or self._turn[0] != Priority.AUDIENCE:
-                            self._enqueue(Priority.COMMENTARY, cue)
+                        self._enqueue(Priority.COMMENTARY, cue)
                 with self._guard:
                     now = time.monotonic()
                     waiting_for_wake = self._partial_wake_at is not None and now - self._partial_wake_at < 8
@@ -628,7 +635,7 @@ class ArenaHost:
                 priority, _, queued, scope, revision, item = self._jobs.get(timeout=0.25)
             except queue.Empty:
                 continue
-            deadline = 12 if priority == Priority.AUDIENCE else 5
+            deadline = 12 if priority <= Priority.AUDIENCE else 5
             with self._guard:
                 if scope.is_set() or time.monotonic() - queued > deadline:
                     continue
@@ -756,7 +763,7 @@ class ArenaHost:
         if name == "get_game_rules":
             return ToolResult(" ".join(cue.text for cue in self._rules(original)))
         if name == "get_host_state":
-            return ToolResult(json.dumps({"hosting": self._host_enabled, "following": bool(self._follow and self._follow.active),
+            return ToolResult(json.dumps({"hosting": True, "following": bool(self._follow and self._follow.active),
                                           "loco_action": self.bridge.loco_action, "voice": self._voice_ready}))
         if name in ("look_at_scene", "scan_objects"):
             frame = self._camera_jpeg(cancel)
@@ -784,11 +791,6 @@ class ArenaHost:
             if self._follow:
                 self._follow.stop()
             return ToolResult("Following stopped.")
-        if name == "set_host_mode":
-            with self._guard:
-                if not cancel.is_set() and not self._stopped:
-                    self._set_host_mode(args["enabled"], en, korean(original))
-            return ToolResult("Host mode request handled.")
         return ToolResult(CAPABILITY_EN if en else CAPABILITY_LINE)
 
     def _answer(self, text: str, cancel: threading.Event) -> Iterable[Cue]:
@@ -804,6 +806,7 @@ class ArenaHost:
         if command == "follow":
             return (Cue(self._start_follow(text, cancel), "none"),)
         if intent == "rules" and not compound:
+            logger.info("Audience requested Blue Cycle rules")
             return self._rules(text)
         if intent == "score" and not (ko or compound or "哪" in text or "which " in text.lower()):
             return (Cue(facts, "nod", "think"),)

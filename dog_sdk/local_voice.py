@@ -40,7 +40,7 @@ JOINER = "joiner-epoch-99-avg-1.int8.onnx"
 TOKENS = "tokens.txt"
 BPE_VOCAB = "bpe.vocab"
 ASSETS = (ENCODER, DECODER, JOINER, TOKENS, BPE_VOCAB)
-WAKE_WORDS = "大瓜大瓜 :2.0/HEY SIRI :2.0"
+WAKE_WORDS = "大瓜大瓜 :2.0/大头大头 :2.0/HEY SIRI :2.0"
 
 SAMPLE_RATE = 16_000
 QUEUE_LIMIT = 12
