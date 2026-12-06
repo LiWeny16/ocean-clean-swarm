@@ -168,7 +168,7 @@ class HubWsServer:
                     raw = json.loads(message)
                 except json.JSONDecodeError:
                     continue
-                if raw.get("type") in ("match_start", "arm_spawn"):
+                if raw.get("type") in ("match_start", "player_start", "arm_spawn"):
                     # Do not block this socket's pause/estop while waiting for hardware replies.
                     task = asyncio.create_task(self._handle_app_message(session, raw))
                     self._command_tasks.add(task)
@@ -209,6 +209,7 @@ class HubWsServer:
                 return False
             if previous == car_id:
                 return True
+            boarded_order = self._fleet.get_slot(previous).boarded_order if previous else 0
             if previous:
                 await self._fleet.send_stop(previous)
                 if not slot.allows_player:
@@ -216,7 +217,7 @@ class HubWsServer:
                 self._fleet.set_claimed_by(previous, "")
             session.bound_car_id = car_id
             session.client_name = client_name
-            self._fleet.set_claimed_by(car_id, client_name)
+            self._fleet.set_claimed_by(car_id, client_name, boarded_order=boarded_order)
             await self._fleet.send_stop(car_id)
             return self._active_binding(session) == car_id
 
@@ -282,6 +283,25 @@ class HubWsServer:
             )
             if joining:
                 self._welcome_player(session.client_name)
+                if (self._match_command_handler and self._state_provider
+                        and self._state_provider(None).get("match_state") == "finished"):
+                    await self._match_command_handler({"type": "captain_boarded"})
+            return
+
+        if msg_type == "player_start":
+            car_id = self._active_binding(session)
+            reason = "只有首位登船的船长可以开赛"
+            if car_id and self._fleet.lobby()["host_car"] == car_id:
+                slot = self._fleet.get_slot(car_id)
+                if slot.online and self._match_command_handler is not None:
+                    reply = await self._match_command_handler({"type": "player_start"})
+                    if reply:
+                        await session.ws.send(json.dumps(reply, ensure_ascii=False))
+                    await self.broadcast_app_state()
+                    return
+                reason = "请等待本车与主控连接"
+            await session.ws.send(json.dumps({"type":"match_ack", "cmd":"player_start",
+                                               "ok":False, "message":reason}, ensure_ascii=False))
             return
 
         if msg_type == "unbind_car":

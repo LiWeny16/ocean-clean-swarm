@@ -62,6 +62,8 @@ class WhirlpoolConfig(BaseModel):
     cy: float = 0.45
     rx: float = 0.16
     ry: float = 0.07
+    lower_ry: float | None = Field(default=None, gt=0)
+    lower_edge_reference_m: tuple[FiniteFloat, FiniteFloat] | None = None
 
 
 class ZoneConfig(BaseModel):
@@ -130,8 +132,7 @@ class PenaltyConfig(BaseModel):
     area_threshold: float = 0.30
     debounce_s: float = 0.20
     penalty_duration_s: float = 3.0
-    recovery_speed_cap: float = 0.50
-    exit_confirm_s: float = 0.50
+    immunity_s: float = Field(default=3.0, gt=0)
 
 
 class GameConfig(BaseModel):
@@ -243,8 +244,7 @@ def apply_print_map(raw: dict, source: dict) -> dict:
         area_threshold=rules["overlap_threshold"],
         debounce_s=rules["debounce_seconds"],
         penalty_duration_s=rules["penalty_seconds"],
-        recovery_speed_cap=rules["recovery_speed_ratio"],
-        exit_confirm_s=rules["recovery_confirm_seconds"],
+        immunity_s=rules.get("immunity_seconds", 3.0),
     )
     raw.setdefault("game", {})["score_settle_s"] = source["scoring_rules"][
         "settle_seconds"

@@ -54,6 +54,8 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     val arenaScores: StateFlow<TankProtocol.ArenaScores> = hubClient.arenaScores
     val arenaCars: StateFlow<Map<String, TankProtocol.ArenaCarSnapshot>> = hubClient.arenaCars
     val arenaMapFrame = hubClient.arenaMapFrame
+    val playerLobby = hubClient.lobby
+    val startingMatch = hubClient.starting
     val matchState: StateFlow<String> = hubClient.matchState
     val matchRemainingS: StateFlow<Float> = hubClient.matchRemainingS
     val leaderboard: StateFlow<List<TankProtocol.LeaderboardEntry>> = hubClient.leaderboard
@@ -113,6 +115,9 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     private var lastLightSelectAtMs = 0L
 
     init {
+        viewModelScope.launch {
+            hubClient.startErrors.collect { _notice.value = ActionNotice(it, isError = true) }
+        }
         TankServerRuntime.registerClient()
         hubClient.registerWifiObserver(getApplication())
         refreshLocalIps()
@@ -146,7 +151,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             combine(hubConnected, boundCarOnline, boardedCarId, arenaCars, matchState) { connected, online, id, cars, state ->
                 val car = cars[id]
                 connected && online && id != null && TankProtocol.permitsManualDrive(state) &&
-                    car?.online == true && !car.locked && car.penaltyState != "PENALTY"
+                    car?.online == true && !car.locked && car.penaltyState !in setOf("PENALTY", "ELIMINATED")
             }.distinctUntilChanged().collect { allowed ->
                 if (!allowed && settings.value.hubMode) stopPlayerMotion()
             }
@@ -228,6 +233,13 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun startPlayerMatch() {
+        stopPlayerMotion()
+        if (!hubClient.startPlayerMatch()) {
+            _notice.value = ActionNotice("请等待首位船长和主控就绪", isError = true)
+        }
+    }
+
     fun reconnectHub() {
         viewModelScope.launch(wsTxDispatcher) {
             hubClient.reconnectNow()
@@ -253,7 +265,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         if (!settings.value.hubMode) return clientConnected.value
         val car = arenaCars.value[boardedCarId.value] ?: return false
         return hubConnected.value && boundCarOnline.value && TankProtocol.permitsManualDrive(matchState.value) &&
-            car.online && !car.locked && car.penaltyState != "PENALTY"
+            car.online && !car.locked && car.penaltyState !in setOf("PENALTY", "ELIMINATED")
     }
 
     fun updateHubSettings(hubMode: Boolean, hubHost: String, hubPort: Int, selectedCarId: String) {

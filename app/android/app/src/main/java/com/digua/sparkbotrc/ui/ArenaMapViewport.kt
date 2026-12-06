@@ -110,7 +110,8 @@ internal fun ArenaMapViewport(
                         val radius = if (mine) 11.dp.toPx() else 8.5.dp.toPx()
                         val accent = when (marker.penaltyState) {
                             "PENALTY" -> Color(0xFFF43F5E)
-                            "RECOVERY" -> Color(0xFFF59E0B)
+                            "RECOVERY", "IMMUNE" -> Color(0xFFF59E0B)
+                            "ELIMINATED" -> Color(0xFF657382)
                             else -> car.accent
                         }
                         val alpha = marker.opacity * if (marker.online) 1f else 0.50f

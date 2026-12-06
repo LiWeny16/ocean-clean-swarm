@@ -6,7 +6,8 @@
   },
   "markers": {"A1": 1, "A2": 4, "A3": 3, "A4": 2},
   "arena": {
-    "whirlpool": {"cx": 0.545, "cy": 0.455, "rx": 0.16, "ry": 0.060},
+    "whirlpool": {"cx": 0.545, "cy": 0.455, "rx": 0.16, "ry": 0.060,
+      "lower_ry": 0.097, "lower_edge_reference_m": [0.499, 0.351]},
     "drive_rect_m": [0.04, 0.13, 1.46, 0.83]
   },
   "zone_rects_m": {

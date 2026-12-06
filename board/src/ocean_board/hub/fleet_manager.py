@@ -12,7 +12,7 @@ from ocean_board.protocol import CarPoseSnapshot, CarTelemetry, clamp_axis
 
 logger = logging.getLogger(__name__)
 
-PenaltyState = Literal["NORMAL", "PENALTY", "RECOVERY"]
+PenaltyState = Literal["NORMAL", "PENALTY", "IMMUNE", "ELIMINATED"]
 
 # Game state -> SparkBot LCD emotion & status presets
 GAME_EMOTION_PRESETS: dict[str, tuple[str, str, str]] = {
@@ -47,6 +47,7 @@ class CarSlot:
     motion_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
     locked: bool = True
     claimed_by: str = ""
+    boarded_order: int = 0
     open_play: bool = False
     control_epoch: int = 0
     pose: CarPoseSnapshot = field(default_factory=CarPoseSnapshot)
@@ -58,9 +59,9 @@ class CarSlot:
     fishing_net_count: int = 0
     bottle_cap_count: int = 0
     penalty_state: PenaltyState = "NORMAL"
+    penalty_count: int = 0
     penalty_until_ts: float = 0.0
     danger_enter_ts: float | None = None
-    safe_exit_ts: float | None = None
     speed_cap: float = 1.0
 
     @property
@@ -99,6 +100,8 @@ class FleetManager:
             for car_id, defn in config.cars.items()
         }
         self._ws_to_car: dict[int, str] = {}
+        self._penalty_paused_at: float | None = None
+        self._next_boarded_order = 1
         self._pregame_drive_enabled = False
 
     def get_slot(self, car_id: str) -> CarSlot | None:
@@ -108,6 +111,7 @@ class FleetManager:
         return self._slots
 
     def reset_match_stats(self) -> None:
+        self._penalty_paused_at = None
         for slot in self._slots.values():
             slot.score = 0
             slot.recycle_awards.clear()
@@ -115,9 +119,9 @@ class FleetManager:
             slot.fishing_net_count = 0
             slot.bottle_cap_count = 0
             slot.penalty_state = "NORMAL"
+            slot.penalty_count = 0
             slot.penalty_until_ts = 0.0
             slot.danger_enter_ts = None
-            slot.safe_exit_ts = None
             slot.speed_cap = 1.0
             slot.locked = True
 
@@ -233,8 +237,8 @@ class FleetManager:
         slot = self._slots.get(car_id)
         if not slot:
             return
-        slot.locked = locked
-        if locked:
+        slot.locked = locked or slot.penalty_state in ("PENALTY", "ELIMINATED")
+        if slot.locked:
             await self.send_stop(car_id)
 
     async def apply_penalty_state(self, car_id: str, state: PenaltyState) -> None:
@@ -242,20 +246,23 @@ class FleetManager:
         if not slot:
             return
         slot.penalty_state = state
-        if state == "PENALTY":
+        if state in ("PENALTY", "ELIMINATED"):
             slot.locked = True
             slot.speed_cap = 0.0
             await self.send_stop(car_id)
             await self.send_command(car_id, {"type": "light", "mode": 9})  # 2Hz red flash
-            await self.send_game_event(car_id, "penalty", message="Whirlpool Penalty 3s!")
-        elif state == "RECOVERY":
-            slot.locked = False
-            slot.speed_cap = self._config.penalty.recovery_speed_cap
+            message = f"Strike {slot.penalty_count}/3: STOP" if slot.penalty_count else "Practice stop"
+            if state == "ELIMINATED":
+                message = "OUT: third strike"
+            await self.send_game_event(car_id, "penalty", message=message)
+        elif state == "IMMUNE":
+            slot.locked = self._pregame_drive_enabled and not slot.claimed_by
+            slot.speed_cap = 1.0
             await self.send_command(car_id, {"type": "speed", "coeff": 1.0})
             await self.send_command(car_id, {"type": "light", "mode": 10})  # 1Hz white flash
-            await self.send_game_event(car_id, "recovery", message="Exit Danger (50% Speed)")
+            await self.send_emotion(car_id, "embarrassed", status="IMMUNE", message="3s shield: leave danger")
         else:
-            slot.locked = False
+            slot.locked = self._pregame_drive_enabled and not slot.claimed_by
             slot.speed_cap = 1.0
             await self.send_command(car_id, {"type": "speed", "coeff": 1.0})
             await self.send_command(car_id, {"type": "light", "mode": 2})  # Normal steady light
@@ -268,12 +275,11 @@ class FleetManager:
         async with slot.motion_lock:
             if not slot.online or ((source == "player") != (slot.control_role == "player")):
                 return False
-            if slot.needs_neutral or slot.locked or slot.penalty_state == "PENALTY":
+            if slot.needs_neutral or slot.locked or slot.penalty_state in ("PENALTY", "ELIMINATED"):
                 await self._send_motion(slot, 0.0, 0.0)
                 return False
 
-            scale = slot.speed_cap if slot.penalty_state == "RECOVERY" else 1.0
-            return await self._send_motion(slot, clamp_axis(x * scale), clamp_axis(y * scale))
+            return await self._send_motion(slot, clamp_axis(x), clamp_axis(y))
 
     async def _send_motion(self, slot: CarSlot, x: float, y: float) -> bool:
         ws = slot.ws
@@ -362,16 +368,29 @@ class FleetManager:
         for car_id, slot in self._slots.items():
             self.set_claimed_by(car_id, slot.claimed_by)
 
-    def set_claimed_by(self, car_id: str, client_name: str) -> None:
+    @property
+    def practice_enabled(self) -> bool:
+        return self._pregame_drive_enabled
+
+    def lobby(self) -> dict[str, Any]:
+        boarded = [s for s in self._slots.values() if s.claimed_by and s.allows_player]
+        first = min(boarded, key=lambda s: s.boarded_order, default=None)
+        return {"boarded": len(boarded), "capacity": len(self._slots),
+                "host_car": first.car_id if first else None}
+
+    def set_claimed_by(self, car_id: str, client_name: str, *, boarded_order: int = 0) -> None:
         slot = self._slots.get(car_id)
         if slot is None:
             return
         if slot.claimed_by != client_name:
             slot.claimed_by = client_name
+            slot.boarded_order = (boarded_order or self._next_boarded_order) if client_name else 0
+            if client_name and not boarded_order:
+                self._next_boarded_order += 1
             slot.control_epoch += 1
             slot.needs_neutral |= slot.last_motion != (0.0, 0.0)
         if self._pregame_drive_enabled:
-            slot.locked = not (client_name and slot.allows_player and slot.penalty_state != "PENALTY")
+            slot.locked = not (client_name and slot.allows_player and slot.penalty_state not in ("PENALTY", "ELIMINATED"))
 
     async def watchdog_tick(self) -> None:
         timeout_s = self._config.game.player_cmd_timeout_s
@@ -385,6 +404,20 @@ class FleetManager:
 
         moving = [slot for slot in self._slots.values() if slot.last_motion != (0.0, 0.0)]
         await asyncio.gather(*(stop_stale_motion(slot) for slot in moving))
+
+    def pause_penalty_clock(self) -> None:
+        if self._penalty_paused_at is None:
+            self._penalty_paused_at = time.monotonic()
+
+    def resume_penalty_clock(self) -> None:
+        if self._penalty_paused_at is None:
+            return
+        pause_s = time.monotonic() - self._penalty_paused_at
+        for slot in self._slots.values():
+            if slot.penalty_until_ts:
+                slot.penalty_until_ts += pause_s
+            slot.danger_enter_ts = None
+        self._penalty_paused_at = None
 
     def snapshot(self) -> dict[str, Any]:
         result: dict[str, Any] = {}
@@ -408,8 +441,10 @@ class FleetManager:
                 "rssi": tel.rssi if tel else 0,
                 "locked": slot.locked,
                 "penalty_state": slot.penalty_state,
+                "penalty_count": slot.penalty_count,
                 "speed_cap": slot.speed_cap,
-                "penalty_remaining_s": round(max(0, slot.penalty_until_ts - time.monotonic()), 1) if slot.penalty_state == "PENALTY" else 0.0,
+                "penalty_remaining_s": round(max(0, slot.penalty_until_ts - (self._penalty_paused_at or time.monotonic())), 1)
+                if slot.penalty_state in ("PENALTY", "IMMUNE") else 0.0,
                 "score": slot.score,
                 "recycle_awards": list(slot.recycle_awards),
                 "foam_count": slot.foam_count,

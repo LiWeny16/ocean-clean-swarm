@@ -52,7 +52,7 @@
 | `shake` | `{"type":"shake","emotion":"loving","status":"A1 · SELECTED","message":"Player Ready!"}` | 原地左右轻扭抖动（约 0.46s），同时切换表情与状态提示（选车/得分反馈） |
 | `emotion` | `{"type":"emotion","emotion":"laughing","status":"A1 · SCORED","message":"+10 pts","sound":"success"}` | 切换 SparkBot 头屏的[动态表情](../../assets/digua-face/README.md)（`neutral/happy/laughing/loving/cool/thinking/surprised/shocked/sleepy/angry/winking` 等） |
 | `speed` | `{"type":"speed","coeff":0.75}` | 速度系数 `[0.2, 1.0]` |
-| `light` | `{"type":"light","mode":9}` | 底盘灯效：`2..8` 常规灯效；`9` (`PENALTY` 2Hz 红灯爆闪)；`10` (`RECOVERY` 1Hz 白灯慢闪) |
+| `light` | `{"type":"light","mode":9}` | 底盘灯效：`2..8` 常规灯效；`9` (`PENALTY` 2Hz 红灯爆闪)；`10` (`IMMUNE` 1Hz 白灯慢闪) |
 | `dance` | `{"type":"dance"}` | 触发跳舞动作 |
 | `motor_config` | `{"type":"motor_config","left_invert":false,"right_invert":true,"swap_lr":false}` | 电机方向校准 |
 | `set_car_id` | `{"type":"set_car_id","car_id":"A1"}` | 将逻辑车号写入小车 NVS `"tank_ctrl"` |
@@ -76,6 +76,10 @@ v2 不兼容旧垃圾枚举和倍率：删除 `plastic/net/bonus`、`multiplier`
 
 通用 Demo 采用开放接管模式，服务器给未认领的车分配 AI。手机预览车辆时不发送绑定，登船时发送绑定请求，收到成功的绑定回包后进入驾驶舱。每个会话只控制自己绑定的车，同名客户端也分别认领。主控先归零再交接，离开、退后台或断线时释放席位，由 AI 补位。主控在新玩家成功登船时调用 Vbot 的开心反馈。松杆和命令超时会停止当前小车。驾驶舱红色急停发送带 `car_id` 的 `estop`，停止绑定小车并锁住机器狗主持模式。未登船的 App 可发不带 `car_id` 的 `{"type":"estop"}`，急停只作用于机器狗。
 
+### 驾驶舱开赛
+
+S100 在每份状态中广播 `lobby`。首位成功登船且仍占席的玩家可发送 `{"type":"player_start"}`，单人即可开赛。其他会话收到 `{"type":"match_ack","cmd":"player_start","ok":false,"message":"只有首位登船的船长可以开赛"}`。船长离船或断线后按原登船顺序递补，同一会话换船保留顺序。多部手机同时点击或重复点击只会启动一局。全场急停后由裁判复位。
+
 ### 管理员验证与管理消息
 
 ```json
@@ -98,7 +102,7 @@ v2 不兼容旧垃圾枚举和倍率：删除 `plastic/net/bonus`、`multiplier`
 
 `mode` 支持 `open`、`2p2ai`、`3p1ai`、`4p0ai`。`open` 允许接管任意空位，空位由 AI 补上。`role`：`player / ai_safe / ai_risky`。角色与时长只能在 idle/finished 修改，时长范围 10–600 秒。`arm_spawn` 仅在暂停且机械臂空闲时补投每类 1 件。`estop_all` 锁住四台小车、停止机械臂并锁住机器狗主持模式。机器狗由管理页的 `dog_resume` 单独恢复。机械臂长任务不会阻塞同一管理连接接收急停。补投过程中再次发送 `match_pause` 或 `estop_all` 会取消该批次剩余动作。确认机械臂待机并复位比赛后才能重新开始。
 
-玩家登船后可在待开赛 `idle` 和比赛中 `running` 手动开车。赛前试车时裁判计时与计分保持待命，开赛准备投放道具时主控先停车。未认领的车在赛前保持待命。
+玩家登船后可在待开赛 `idle` 和比赛中 `running` 手动开车。赛前练车压入危险区同样红闪罚停三秒，再获得三秒无敌。赛前警告不累计，计时与计分保持待命，开赛准备投放道具时主控先停车。未认领的车在赛前保持待命。
 
 运动坐标约定：`move.x > 0` 向右转（顺时针），`move.y > 0` 向前。世界坐标 `yaw_deg` 则逆时针为正，AI 必须转换转向符号；底盘采用左轮 `y + x`、右轮 `y - x` 的差速混合。
 
@@ -115,7 +119,7 @@ v2 不兼容旧垃圾枚举和倍率：删除 `plastic/net/bonus`、`multiplier`
   "scores":{"A":2,"B":4,"C":6,"total":12},
   "recycled_counts":{"foam":1,"bottle_cap":1,"fishing_net":1},
   "leaderboard":[{"car_id":"A1","role":"player","score":12,"foam":1,"bottle_cap":1,"fishing_net":1,"total_items":3,"rank":1,"penalty_state":"NORMAL","online":true}],
-  "bound_car":"A1",
+  "bound_car":"A1","lobby":{"boarded":1,"capacity":4,"host_car":"A1"},
   "cars":{"A1":{"role":"player","control_mode":"human","joinable":false,"claimed_by":"phone-1","online":true,"locked":false,"score":12,"foam_count":1,"bottle_cap_count":1,"fishing_net_count":1,"penalty_state":"NORMAL","penalty_remaining_s":0,"speed_cap":1.0,"pose":{"x":0.62,"y":0.41,"yaw_deg":45.0,"visible":true}}},
   "trash_items":[{"uid":"T1","type":"fishing_net","x":1.58,"y":0.31,"zone":"C_bot","potential_points":6,"last_pusher":"A1","scored":true}],
   "arm_busy":false,"last_error":"",
@@ -123,9 +127,9 @@ v2 不兼容旧垃圾枚举和倍率：删除 `plastic/net/bonus`、`multiplier`
 }
 ```
 
-每台车的 `control_mode` 由主控发布，取值 `human`、`ai` 或 `waiting`。`joinable` 表示该席位可认领，`claimed_by` 标识当前船长。每个会话的 `bound_car` 是主控确认的绑定。比赛阶段 `match_state` 为 idle/preparing/running/paused/finished。`penalty_state`：NORMAL/PENALTY/RECOVERY。`potential_points` 是当前中心位置的正确分类分值，错区或区外为 0，不代表已经结算。`rank` 按积分、回收数排序，可并列（例如 1,1,3,4）。
+每台车的 `control_mode` 由主控发布，取值 `human`、`ai` 或 `waiting`。`joinable` 表示该席位可认领，`claimed_by` 标识当前船长。每个会话的 `bound_car` 是主控确认的绑定。比赛阶段 `match_state` 为 idle/preparing/running/paused/finished。`lobby.boarded` 为已认领席位数，`capacity` 为总席位数，空席时 `host_car` 为 null。车辆 `penalty_state` 可为 NORMAL、PENALTY、IMMUNE、ELIMINATED，`penalty_count` 是该车本局警告数。`potential_points` 是当前中心位置的正确分类分值，错区或区外为 0，不代表已经结算。`rank` 按积分、回收数排序，可并列（例如 1,1,3,4）。
 
-世界坐标仍为左下角原点、米、Y 向上；与印刷 JSON 的转换及边界约定见 [地图说明](../maps/blue-cycle/README.md)。恢复速度由主控运动轴缩放一次至 50%，不叠加第二次固件限速。
+世界坐标仍为左下角原点、米、Y 向上；与印刷 JSON 的转换及边界约定见 [地图说明](../maps/blue-cycle/README.md)。前两次触险各红闪罚停 3 秒，再白闪、全速无敌 3 秒。无敌期满仍压线就再判，第三次触险锁车至本局结束。
 
 ---
 

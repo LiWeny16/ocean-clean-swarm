@@ -323,10 +323,10 @@
           !p.online
             ? "离线"
             : p.penalty_state === "PENALTY"
-              ? `惩罚 ${Number(state.penalty_remaining_s).toFixed(1)}s`
-              : p.penalty_state === "RECOVERY"
-                ? "半速脱困"
-                : "正常",
+              ? `第 ${state.penalty_count} 次警告 · 罚停 ${Number(state.penalty_remaining_s).toFixed(1)}s`
+              : p.penalty_state === "IMMUNE"
+                ? `无敌 ${Number(state.penalty_remaining_s).toFixed(1)}s`
+                : p.penalty_state === "ELIMINATED" ? "本局出局" : "正常",
         ]) {
           const td = document.createElement("td");
           td.textContent = text;
@@ -371,6 +371,21 @@
       };
       rect(MAP.harbor_rect, "#fff", "港口");
       rect(MAP.arm_zone_rect, "#fff", "机械臂");
+      const w = MAP.whirlpool;
+      ctx.beginPath();
+      for (let i = 0; i <= 100; i++) {
+        const angle = i * 2 * Math.PI / 100, sin = Math.sin(angle);
+        const x = (w.cx + w.rx * Math.cos(angle)) * sx;
+        const y = py(w.cy + (sin < 0 ? (w.lower_ry || w.ry) : w.ry) * sin);
+        if (i === 0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+      }
+      ctx.strokeStyle = "#ff6348"; ctx.lineWidth = 2; ctx.stroke();
+      if (w.lower_edge_reference_m) {
+        const [x,y] = w.lower_edge_reference_m;
+        ctx.beginPath(); ctx.arc(x*sx,py(y),5,0,Math.PI*2);
+        ctx.fillStyle = "#fbe963"; ctx.fill();
+        ctx.fillText("下沿标定点",x*sx+8,py(y)+6);
+      }
       for (const i of MAP.islands) rect(i.rect, "#f9fafb", "");
       for (const z of Object.values(MAP.zones)) {
         const xs = z.polygon.map((p) => p[0]),

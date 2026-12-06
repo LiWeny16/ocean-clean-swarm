@@ -51,7 +51,10 @@ fun PlayerControlScreen(
     onThrottle: (Float) -> Unit, onSteer: (Float) -> Unit, onStop: () -> Unit,
     onBack: () -> Unit, onSettings: () -> Unit, onAdmin: () -> Unit,
     arenaMapFrame: StateFlow<ArenaMapFrame?>? = null,
-    onEmergencyStop: (() -> Unit)? = null
+    onEmergencyStop: (() -> Unit)? = null,
+    lobby: TankProtocol.PlayerLobby? = null,
+    starting: Boolean = false,
+    onStart: () -> Unit = {}
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     // Cancels both held pointers after a full stop; a fresh touch is required to move again.
@@ -96,16 +99,16 @@ fun PlayerControlScreen(
         }
     }
     val enabled = resumed && !menuOpen && connected && TankProtocol.permitsManualDrive(matchState) &&
-        car?.online == true && !car.locked && car.penaltyState != "PENALTY"
+        car?.online == true && !car.locked && car.penaltyState !in setOf("PENALTY", "ELIMINATED")
     LaunchedEffect(enabled, carId) { if (!enabled) stopControls() }
     val context = LocalContext.current
     val active = resumed && connected && car != null && matchState == "running"
     var prior by remember(carId, active) { mutableStateOf(car) }
     var reward by remember(carId, active) { mutableStateOf<String?>(null) }
     LaunchedEffect(carId, active, car?.score, car?.penaltyState, car?.recycleAwards) {
-        if (active && car != null) {
+        if (active) {
             val previous = prior
-            if (previous != null && car.penaltyState == "PENALTY" && previous.penaltyState != "PENALTY") {
+            if (previous != null && car.penaltyState in setOf("PENALTY", "ELIMINATED") && previous.penaltyState != car.penaltyState) {
                 GameHaptics.penaltyAlert(context)
             }
             val earned = recycleCaption(previous, car)
@@ -130,6 +133,8 @@ fun PlayerControlScreen(
             val compact = maxHeight < 370.dp
             Column(Modifier.fillMaxSize()) {
                 PlayerTopBar(carId, remainingS, menuOpen,
+                    lobby = lobby, matchState = matchState, connected = connected, starting = starting,
+                    onStart = { stopControls(); onStart() },
                     onBack = { stopControls(); onBack() },
                     onMenu = { stopControls(); menuOpen = true },
                     onDismiss = { menuOpen = false },
@@ -173,14 +178,31 @@ fun PlayerControlScreen(
 private fun PlayerTopBar(
     carId: String, remainingS: Float, menuOpen: Boolean,
     onBack: () -> Unit, onMenu: () -> Unit, onDismiss: () -> Unit,
-    onSettings: () -> Unit, onAdmin: () -> Unit, onEmergencyStop: (() -> Unit)?
+    onSettings: () -> Unit, onAdmin: () -> Unit, onEmergencyStop: (() -> Unit)?,
+    lobby: TankProtocol.PlayerLobby?, matchState: String, connected: Boolean, starting: Boolean, onStart: () -> Unit
 ) {
     Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onBack, Modifier.size(48.dp).background(OceanUi.DeepBlue, CircleShape)) {
             Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回选车", tint = Color.White, modifier = Modifier.size(28.dp))
         }
-        Text("蓝色循环 · $carId", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold,
-            modifier = Modifier.weight(1f).padding(start = 14.dp), maxLines = 1)
+        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+            Text("蓝色循环 · $carId", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+            Text(lobby?.let { "已登船 ${it.boarded}/${it.capacity} 人" } ?: "正在同步登船人数",
+                color = Color.White, fontSize = 12.sp, maxLines = 1, modifier = Modifier.testTag("boarded-count"))
+        }
+        if (matchState == "idle" || matchState == "finished" || starting) {
+            val host = lobby?.hostCar
+            if (host == carId) {
+                Button(onClick = onStart, enabled = connected && !starting, shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = OceanUi.Mint, contentColor = OceanUi.Ink),
+                    contentPadding = PaddingValues(horizontal = 16.dp), modifier = Modifier.testTag("player-start")) {
+                    Text(if (starting) "正在开赛…" else "开始游戏", fontWeight = FontWeight.ExtraBold)
+                }
+            } else if (host != null) {
+                Text("等待 ${host} 船长开赛", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            }
+            Spacer(Modifier.width(10.dp))
+        }
         Row(Modifier.background(OceanUi.Mint, CircleShape).border(2.dp, Color.White.copy(alpha = .8f), CircleShape)
             .padding(horizontal = 15.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Timer, null, tint = OceanUi.Ink, modifier = Modifier.size(24.dp))
@@ -230,12 +252,17 @@ private fun StatsRow(car: TankProtocol.ArenaCarSnapshot?, compact: Boolean) {
 internal fun PenaltyStateBanner(connected: Boolean, matchState: String, car: TankProtocol.ArenaCarSnapshot?, compact: Boolean = false) {
     val penalty = car?.penaltyState == "PENALTY"
     val recovery = car?.penaltyState == "RECOVERY"
+    val eliminated = car?.penaltyState == "ELIMINATED"
+    val immune = car?.penaltyState == "IMMUNE"
     val hint = when {
         !connected || car?.online != true -> "连接中 · 小车已停止"
-        penalty -> "惩罚中 ${ceil(car.penaltyRemainingS).toInt()} 秒 · 操控已锁定"
+        eliminated -> "第 3 次触险 · 本局出局"
+        penalty && matchState == "idle" -> "练习罚停 · 剩余 ${ceil(car.penaltyRemainingS).toInt()} 秒"
+        penalty -> "第 ${car.penaltyCount.coerceAtLeast(1)} 次警告 · 罚停 ${ceil(car.penaltyRemainingS).toInt()} 秒"
         matchState == "preparing" -> "垃圾投放中 · 请在港口等待"
         matchState == "finished" -> "比赛结束 · 谢谢一起清理海洋"
         matchState == "paused" -> "比赛暂停 · 操控已锁定"
+        immune -> "无敌 ${ceil(car.penaltyRemainingS).toInt()} 秒 · 可以全速驶出"
         recovery -> "请驶离危险区域 · 半速行驶 · 暂不可得分"
         car.locked -> "操控暂时锁定 · 请稍候"
         matchState == "idle" -> "赛前试车 · 松开摇杆即停止"
@@ -244,8 +271,8 @@ internal fun PenaltyStateBanner(connected: Boolean, matchState: String, car: Tan
     }
     Text(hint, fontSize = if (compact) 12.sp else 14.sp, lineHeight = if (compact) 16.sp else 20.sp,
         fontWeight = FontWeight.Bold, maxLines = 1,
-        color = if (penalty || recovery) OceanUi.Ink else Color.White,
+        color = if (penalty || recovery || immune) OceanUi.Ink else Color.White,
         modifier = Modifier.testTag("control-hint")
-            .background(when { penalty -> Color(0xFFFFD8C1); recovery -> Color(0xFFFFEEAA); else -> OceanUi.DeepBlue }, CircleShape)
+            .background(when { eliminated -> Color(0xFF7C2933); penalty -> Color(0xFFFFD8C1); recovery || immune -> Color(0xFFFFEEAA); else -> OceanUi.DeepBlue }, CircleShape)
             .padding(horizontal = 18.dp, vertical = 2.dp))
 }

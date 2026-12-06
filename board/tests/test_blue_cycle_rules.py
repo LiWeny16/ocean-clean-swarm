@@ -57,7 +57,7 @@ def test_print_map_conversion(cfg):
         7,
         15,
     ]
-    assert cfg.arena.whirlpool.model_dump() == dict(cx=0.5, cy=0.45, rx=0.16, ry=0.07)
+    assert cfg.arena.whirlpool.model_dump(exclude_none=True) == dict(cx=0.5, cy=0.45, rx=0.16, ry=0.07)
     assert (cfg.arena.buoy_y_min, cfg.arena.buoy_y_max) == (0.05, 0.85)
     assert [z.rect for z in cfg.arena.zones.values()] == [
         (1.34, 0.4775, 1.74, 0.8175),
@@ -252,7 +252,7 @@ async def test_ambiguity_and_recovery_no_score(engine):
     await engine._update_trash_and_scoring(12)
     assert engine.scores["total"] == 0
     next(iter(engine._tracked_trash.values())).last_pusher = "A1"
-    engine._fleet.get_slot("A1").penalty_state = "RECOVERY"
+    engine._fleet.get_slot("A1").penalty_state = "ELIMINATED"
     await engine._update_trash_and_scoring(15)
     assert engine.scores["total"] == 0
 
@@ -268,7 +268,7 @@ async def test_contact_and_slow_drift_reset_settle(engine):
     assert engine.scores["total"] == 0
 
 
-async def test_penalty_recovery_and_single_half_speed(engine):
+async def test_three_second_immunity_and_third_strike_eliminates(engine):
     f = engine._fleet
     ws = RecordingWs()
     await f.on_car_telemetry(ws, {"type": "telemetry", "car_id": "A1"})
@@ -280,16 +280,27 @@ async def test_penalty_recovery_and_single_half_speed(engine):
     assert s.penalty_state == "PENALTY" and s.locked
     assert not await f.send_move("A1", 0, 1)
     await engine._update_penalties(13.3)
-    assert s.penalty_state == "RECOVERY"
+    assert (s.penalty_state, s.penalty_count) == ("IMMUNE", 1)
     ws.msgs.clear()
     assert await f.send_move("A1", 0, 1)
-    assert ws.msgs[-1]["y"] == 0.5
+    assert ws.msgs[-1]["y"] == 1
+    await engine._update_penalties(16.29)
+    assert s.penalty_state == "IMMUNE"
+    await engine._update_penalties(16.31)
+    assert (s.penalty_state, s.penalty_count) == ("PENALTY", 2)
+    await engine._update_penalties(19.32)
+    assert s.penalty_state == "IMMUNE"
     f.update_pose("A1", CarPoseSnapshot(x=0.9, y=0.7, visible=True))
-    await engine._update_penalties(14)
-    await engine._update_penalties(14.49)
-    assert s.penalty_state == "RECOVERY"
-    await engine._update_penalties(14.51)
+    await engine._update_penalties(22.33)
     assert s.penalty_state == "NORMAL"
+    f.update_pose("A1", CarPoseSnapshot(x=0.5, y=0.49, visible=True))
+    await engine._update_penalties(23)
+    await engine._update_penalties(23.21)
+    assert (s.penalty_state, s.penalty_count) == ("ELIMINATED", 3)
+    await engine._unlock_active()
+    assert s.locked and not await f.send_move("A1", 0, 1)
+    await engine.reset_match()
+    assert (s.penalty_state, s.penalty_count) == ("NORMAL", 0)
 
 
 def test_ties_counts_then_shared_rank(engine):
@@ -573,3 +584,69 @@ def test_all_zones_aligned_with_symmetric_visible_buoy_margins(cfg):
     rdk = next(i.rect for i in cfg.arena.islands if i.name == "island_rdk")
     assert zones[2][0] - rdk[2] == pytest.approx(0.03)
     assert rdk[1] - cfg.arena.buoy_y_min == pytest.approx(0.025)
+
+async def test_player_start_requires_first_current_captain(engine):
+    engine._config.game.manual_trash_setup = True
+    fleet = engine._fleet
+    hub = HubWsServer(engine._config, fleet, engine._arm_bridge,
+                      state_provider=engine.build_arena_state,
+                      match_command_handler=engine.handle_match_command)
+    first, second, observer = (AppClientSession(RecordingWs()) for _ in range(3))
+    for car, session in (("A2", first), ("A1", second)):
+        await fleet.on_car_telemetry(RecordingWs(), {"type": "telemetry", "car_id": car})
+        await hub._handle_app_message(session, {"type": "bind_car", "car_id": car, "client_name": "phone-" + car})
+        assert session.ws.msgs[-1]["ok"]
+    assert engine.build_arena_state()["lobby"] == {"host_car": "A2", "boarded": 2, "capacity": 4}
+    for session in (observer, second):
+        await hub._handle_app_message(session, {"type": "player_start", "car_id": "A2"})
+        assert session.ws.msgs[-1]["ok"] is False
+    await hub._handle_app_message(first, {"type": "unbind_car"})
+    assert fleet.lobby() == {"host_car": "A1", "boarded": 1, "capacity": 4}
+    await hub._handle_app_message(first, {"type": "player_start"})
+    assert first.ws.msgs[-1]["ok"] is False
+    assert engine.match_state == "idle"
+    await asyncio.gather(*(hub._handle_app_message(second, {"type": "player_start"}) for _ in range(2)))
+    assert engine.match_state == "running"
+    assert [m["ok"] for m in second.ws.msgs if m.get("cmd") == "player_start"].count(True) == 1
+    assert fleet.get_slot("A1").claimed_by == "phone-A1"
+    assert not second.is_admin
+    await hub._handle_app_message(second, {"type": "match_reset"})
+    assert second.ws.msgs[-1]["code"] == "admin_required"
+    await hub.stop()
+
+
+async def test_practice_penalties_reset_at_start_and_estop_requires_referee(engine):
+    fleet = engine._fleet
+    engine._config.game.manual_trash_setup = True
+    for cid in ("A1", "A2"):
+        await fleet.on_car_telemetry(RecordingWs(), {"type": "telemetry", "car_id": cid})
+        fleet.update_pose(cid, CarPoseSnapshot(x=0.5, y=0.45, visible=True))
+    fleet.set_claimed_by("A2", "captain")
+    for stamp in (10, 10.21, 13.22, 16.23, 19.24, 22.25):
+        await engine._update_penalties(stamp, practice=True)
+    car = fleet.get_slot("A2")
+    assert car.penalty_state == "PENALTY" and car.penalty_count == 0
+    assert fleet.get_slot("A1").penalty_state == "NORMAL" and fleet.get_slot("A1").locked
+    assert engine.match_elapsed_s == 0 and engine.scores["total"] == 0
+    await engine.handle_match_command({"type": "estop_all"})
+    assert not (await engine.handle_match_command({"type": "player_start"}))["ok"]
+    await engine.finish_match()
+    await engine.handle_match_command({"type": "captain_boarded"})
+    assert engine.match_state == "finished" and car.locked
+    await engine.handle_match_command({"type": "match_reset"})
+    assert (await engine.handle_match_command({"type": "player_start"}))["ok"]
+    assert engine.match_state == "running" and not car.locked
+    assert car.penalty_state == "NORMAL" and car.penalty_count == 0
+
+
+async def test_new_boarding_after_finish_opens_practice(engine):
+    await engine.finish_match()
+    fleet = engine._fleet
+    hub = HubWsServer(engine._config, fleet, engine._arm_bridge,
+                      state_provider=engine.build_arena_state,
+                      match_command_handler=engine.handle_match_command)
+    await fleet.on_car_telemetry(RecordingWs(), {"type": "telemetry", "car_id": "A1"})
+    await hub._handle_app_message(AppClientSession(RecordingWs()), {"type": "bind_car", "car_id": "A1"})
+    assert engine.match_state == "idle" and not fleet.get_slot("A1").locked
+    assert fleet.lobby()["host_car"] == "A1"
+    await hub.stop()

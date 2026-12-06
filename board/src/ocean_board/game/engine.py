@@ -76,6 +76,7 @@ class GameEngine:
         self._epoch = 0
         self.arm_busy = False
         self._starting = False
+        self._field_stopped = False
         self.last_error = ""
         self._ai_pending: dict[str, tuple] = {}
         self._ai_requested: dict[str, float] = {}
@@ -111,8 +112,9 @@ class GameEngine:
         await self._fleet.send_estop_all()
 
     async def _unlock_active(self) -> None:
+        self._fleet.resume_penalty_clock()
         for cid, slot in self._fleet.all_slots().items():
-            await self._fleet.set_locked(cid, slot.penalty_state == "PENALTY")
+            await self._fleet.set_locked(cid, slot.penalty_state in ("PENALTY", "ELIMINATED"))
 
     async def start_match(self, mode: str | None = None) -> None:
         if (
@@ -149,6 +151,7 @@ class GameEngine:
         ):
             self._epoch += 1
             self.match_state = "paused"
+            self._fleet.pause_penalty_clock()
             if self.arm_busy:
                 self.last_error = "Placement interrupted; confirm arm standby and reset before restarting"
             await self._lock_all()
@@ -188,6 +191,7 @@ class GameEngine:
     async def finish_match(self) -> None:
         self._epoch += 1
         self.match_state = "finished"
+        self._fleet.pause_penalty_clock()
         await self._lock_all()
         winners = ", ".join(r["car_id"] for r in self._leaderboard() if r["rank"] == 1)
         for cid in self._fleet.all_slots():
@@ -205,7 +209,19 @@ class GameEngine:
         try:
             if cmd == "match_start":
                 await self.start_match(str(raw.get("mode", self._config.game.default_mode)))
+            elif cmd == "player_start":
+                if self._field_stopped or (self.match_state == "idle" and not self._fleet.practice_enabled):
+                    raise ValueError("场地已停止，请裁判复位")
+                if self.match_state not in ("idle", "finished") or self._starting:
+                    raise ValueError("比赛已开始或正在准备")
+                # Keep every boarded seat when starting from the shared player lobby.
+                await self.start_match("open")
+            elif cmd == "captain_boarded":
+                if self.match_state == "finished" and not self._field_stopped:
+                    await self.reset_match()
             elif cmd in ("match_pause", "estop_all"):
+                if cmd == "estop_all":
+                    self._field_stopped = True
                 if self.match_state == "idle":
                     self._epoch += 1
                 await self.pause_match()
@@ -216,6 +232,7 @@ class GameEngine:
                 await self.resume_match()
             elif cmd == "match_reset":
                 await self.reset_match()
+                self._field_stopped = False
             elif cmd == "match_finish":
                 await self.finish_match()
             elif cmd == "arm_spawn":
@@ -263,6 +280,7 @@ class GameEngine:
         epoch, previous = self._epoch, self.match_state
         self.arm_busy = True
         if previous == "running":
+            self._fleet.pause_penalty_clock()
             self.match_state = "preparing"
         await self._lock_all()
         try:
@@ -355,6 +373,7 @@ class GameEngine:
                 "fishing_net": s.fishing_net_count,
                 "total_items": s.foam_count + s.bottle_cap_count + s.fishing_net_count,
                 "penalty_state": s.penalty_state,
+                "penalty_count": s.penalty_count,
                 "online": s.online,
             }
             for cid, s in self._fleet.all_slots().items()
@@ -380,6 +399,7 @@ class GameEngine:
             "recycled_counts": dict(self.recycled_counts),
             "leaderboard": self._leaderboard(),
             "bound_car": bound_car,
+            "lobby": self._fleet.lobby(),
             "cars": self._fleet.snapshot(),
             "arms": self._arm_bridge.snapshot(),
             "dog": self._dog_bridge.snapshot(),
@@ -402,40 +422,36 @@ class GameEngine:
             ],
         }
 
-    async def _update_penalties(self, now: float) -> None:
+    async def _update_penalties(self, now: float, *, practice: bool = False) -> None:
         p = self._config.penalty
         for cid, slot in self._fleet.all_slots().items():
-            # Penalty countdown continues even when a tag is briefly occluded; exit never assumes safety.
-            if slot.penalty_state == "PENALTY" and now >= slot.penalty_until_ts:
-                slot.safe_exit_ts = None
-                await self._fleet.apply_penalty_state(cid, "RECOVERY")
-            if not slot.pose.visible:
-                slot.safe_exit_ts = slot.danger_enter_ts = None
+            if practice and (not slot.claimed_by or not slot.online):
                 continue
-            ratio = self._detector.danger_overlap_ratio(
+            if slot.penalty_state == "ELIMINATED":
+                continue
+            if slot.penalty_state == "PENALTY":
+                if now < slot.penalty_until_ts:
+                    continue
+                slot.penalty_until_ts = now + p.immunity_s
+                await self._fleet.apply_penalty_state(cid, "IMMUNE")
+            inside = slot.pose.visible and self._detector.danger_overlap_ratio(
                 slot.pose.x, slot.pose.y, yaw_deg=slot.pose.yaw_deg
-            )
-            if slot.penalty_state == "NORMAL":
-                if ratio + 1e-6 >= p.area_threshold:
-                    if slot.danger_enter_ts is None:
-                        slot.danger_enter_ts = now
-                    elif now - slot.danger_enter_ts >= p.debounce_s:
-                        slot.penalty_until_ts, slot.danger_enter_ts = (
-                            now + p.penalty_duration_s,
-                            None,
-                        )
-                        await self._fleet.apply_penalty_state(cid, "PENALTY")
-                else:
-                    slot.danger_enter_ts = None
-            elif slot.penalty_state == "RECOVERY":
-                if ratio <= 1e-8:
-                    if slot.safe_exit_ts is None:
-                        slot.safe_exit_ts = now
-                    elif now - slot.safe_exit_ts >= p.exit_confirm_s:
-                        slot.safe_exit_ts = None
-                        await self._fleet.apply_penalty_state(cid, "NORMAL")
-                else:
-                    slot.safe_exit_ts = None
+            ) + 1e-6 >= p.area_threshold
+            if not inside:
+                slot.danger_enter_ts = None
+            elif slot.danger_enter_ts is None:
+                slot.danger_enter_ts = now
+            if slot.penalty_state == "IMMUNE" and now < slot.penalty_until_ts:
+                continue
+            if inside and now - slot.danger_enter_ts + 1e-8 >= p.debounce_s:
+                slot.danger_enter_ts = None
+                if not practice:
+                    slot.penalty_count += 1
+                slot.penalty_until_ts = now + p.penalty_duration_s
+                await self._fleet.apply_penalty_state(cid, "ELIMINATED" if slot.penalty_count >= 3 else "PENALTY")
+            elif slot.penalty_state == "IMMUNE":
+                slot.penalty_until_ts = 0.0
+                await self._fleet.apply_penalty_state(cid, "NORMAL")
 
     def _body_distance(self, pose, trash) -> float:
         angle = math.radians(pose.yaw_deg)
@@ -503,7 +519,7 @@ class GameEngine:
                 tr.last_pusher = ""  # ambiguous until a later unambiguous moving push
             elif uid in moved and len(contacts) == 1:
                 cid = contacts[0]
-                tr.last_pusher = cid if slots[cid].penalty_state == "NORMAL" else ""
+                tr.last_pusher = cid if slots[cid].penalty_state in ("NORMAL", "IMMUNE") else ""
             elif uid in moved and not contacts:
                 # External motion cannot acquire a new owner; previous valid pushing identity remains.
                 pass
@@ -514,7 +530,7 @@ class GameEngine:
                 or contacts
                 or uid in moved
                 or owner is None
-                or owner.penalty_state != "NORMAL"
+                or owner.penalty_state not in ("NORMAL", "IMMUNE")
                 or not owner.pose.visible
                 or any(cid not in observed for cid in tr.nearby)
             ):
@@ -562,7 +578,7 @@ class GameEngine:
         for cid, slot in self._fleet.all_slots().items():
             pending = self._ai_pending.get(cid)
             role = slot.control_role
-            if role == "player" or not slot.online:
+            if role == "player" or not slot.online or slot.penalty_state == "ELIMINATED":
                 self._patrols.pop(cid, None)
                 if pending is not None:
                     task = self._ai_pending.pop(cid)[0]
@@ -658,6 +674,8 @@ class GameEngine:
                 self._latest_trash = []
                 for slot in self._fleet.all_slots().values():
                     slot.pose.visible = False
+            if self.match_state == "idle" and self._fleet.practice_enabled:
+                await self._update_penalties(now, practice=True)
             if self.match_state == "running":
                 self.match_elapsed_s += max(0, now - self._last_tick_ts)
                 self._last_tick_ts = now

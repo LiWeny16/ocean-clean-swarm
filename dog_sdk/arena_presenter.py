@@ -20,7 +20,7 @@ RULES = (
     Cue("我是主持人大瓜！选一辆地瓜号，把海洋垃圾推到对应回收区，再让车离开垃圾，让垃圾静止一秒半。"),
     Cue("泡沫进绿色 A 区得2分，瓶盖进黄色 B 区得4分，渔网进红色 C 区得6分。错区得零分，可以推回来。",
         "scan", "think"),
-    Cue("车身碰到外围珊瑚礁或漩涡，会红闪罚停三秒。恢复操作后，趁脱困保护赶紧驶离。",
+    Cue("车身碰到外围珊瑚礁或漩涡，会红闪罚停三秒，随后有三秒无敌时间驶离。比赛里第三次触险就出局。",
         "shake_head", "concern"),
     Cue("时间到，按裁判积分排名。同分比正确回收的件数，件数也相同就并列。",
         "cheer_wiggle", "cheer"),
@@ -29,13 +29,13 @@ RULES = (
 RULES_EN = (
     Cue("I'm Dagua, your Blue Cycle host! Pick a rover, push litter into its sorting zone, then leave it still for one and a half seconds."),
     Cue("Foam in green A earns 2 points, bottle caps in yellow B earn 4, and fishing nets in red C earn 6. You can move an item out of a wrong bin and try again.", "scan", "think"),
-    Cue("Touch the outer reef or whirlpool and your rover stops for three seconds. Use the recovery window to get clear.", "shake_head", "concern"),
+    Cue("Touch the outer reef or whirlpool and your rover stops for three seconds. You then have three seconds of immunity to drive clear. A third strike ends your round.", "shake_head", "concern"),
     Cue("The highest score wins. Equal scores are ranked by items recycled. Teams also level on items share the rank.", "cheer_wiggle", "cheer"),
 )
 RULES_KO = (
     Cue("안녕하세요, 블루 사이클 진행자 다과입니다. 차를 고르고 쓰레기를 분리 구역으로 민 다음 접촉을 떼고 1.5초 동안 멈춰 두세요."),
     Cue("스티로폼은 초록 A 구역에서 2점, 병뚜껑은 노란 B 구역에서 4점, 그물은 빨간 C 구역에서 6점입니다. 잘못 넣으면 옮겨서 다시 시도할 수 있어요.", "scan", "think"),
-    Cue("암초나 소용돌이에 닿으면 차가 삼 초 동안 멈춥니다. 다시 움직일 수 있을 때 빠져나오세요.", "shake_head", "concern"),
+    Cue("암초나 소용돌이에 닿으면 차가 삼 초 동안 멈춥니다. 삼 초의 무적 시간 동안 빠져나오세요. 세 번째 경고를 받으면 이번 경기에서 탈락해요.", "shake_head", "concern"),
     Cue("시간이 끝나면 점수가 높은 차가 이겨요. 동점이면 수거한 개수를 비교하고 개수도 같으면 공동 순위예요.", "cheer_wiggle", "cheer"),
 )
 
@@ -175,7 +175,7 @@ def specific_rule(text: str) -> Cue | None:
     if items and _SORTING_QUERY.search(key):
         return Cue("".join(items) + "车离开垃圾后，让垃圾在区内静止一秒半。")
     if _HAZARD_QUERY.search(key):
-        return Cue("进入珊瑚礁或漩涡危险区会红闪罚停三秒。白闪时用半速脱困，车完全离开危险区半秒后恢复正常计分。")
+        return Cue("进入珊瑚礁或漩涡危险区会红闪罚停三秒。随后白闪无敌三秒，可以全速驶离。无敌结束还压线会再判，比赛里第三次触险出局。")
     if _TIE_QUERY.search(key):
         return RULES[-1]
     return None
@@ -309,7 +309,14 @@ def match_cues(previous: dict | None, current: dict) -> list[Cue]:
     penalized = [_NUMBER[car] for car in cars if before[car].get("penalty_state") != "PENALTY"
                  and now[car].get("penalty_state") == "PENALTY"]
     if penalized:
-        cues.append(Cue(f"{'、'.join(penalized)}触险，红灯罚停三秒。", "shake_head", "concern"))
+        for car in cars:
+            if _NUMBER[car] in penalized:
+                count = now[car].get("penalty_count", 1)
+                warning = f"第{count}次触险" if count else "练习触险"
+                cues.append(Cue(f"{_NUMBER[car]}{warning}，红灯罚停三秒。", "shake_head", "concern"))
+    for car in cars:
+        if now[car].get("penalty_state") == "ELIMINATED" and before[car].get("penalty_state") != "ELIMINATED":
+            cues.append(Cue(f"{_NUMBER[car]}第三次触险，本局出局。", "shake_head", "concern"))
     if float(previous.get("remaining_s", 0)) > 15 >= float(current.get("remaining_s", 0)) > 0:
         cues.append(Cue("最后十五秒！" + leader_line(current), "nod", "cheer"))
     elif not cues and int(previous.get("elapsed_s", 0)) // 30 < int(current.get("elapsed_s", 0)) // 30:

@@ -84,6 +84,16 @@ object TankProtocol {
     sealed interface InboundMessage
 
     @Serializable
+    data class PlayerLobby(
+        val boarded: Int = 0,
+        val capacity: Int = 4,
+        @SerialName("host_car") val hostCar: String? = null
+    )
+
+    @Serializable
+    data class MatchAck(val cmd: String, val ok: Boolean, val message: String = "") : InboundMessage
+
+    @Serializable
     data class Telemetry(
         val type: String = "telemetry",
         val version: String = "",
@@ -189,6 +199,7 @@ object TankProtocol {
         @SerialName("bottle_cap_count") val bottleCapCount: Int = 0,
         @SerialName("fishing_net_count") val fishingNetCount: Int = 0,
         @SerialName("penalty_remaining_s") val penaltyRemainingS: Float = 0f,
+        @SerialName("penalty_count") val penaltyCount: Int = 0,
         @SerialName("claimed_by") val claimedBy: String = "",
         @SerialName("control_mode") val controlMode: String? = null,
         val joinable: Boolean? = null,
@@ -222,7 +233,8 @@ object TankProtocol {
         val scores: ArenaScores = ArenaScores(),
         val leaderboard: List<LeaderboardEntry> = emptyList(),
         @SerialName("bound_car") val boundCar: String? = null,
-        val cars: Map<String, ArenaCarSnapshot> = emptyMap()
+        val cars: Map<String, ArenaCarSnapshot> = emptyMap(),
+        val lobby: PlayerLobby? = null
     ) : InboundMessage
 
     private fun round2(value: Float): Float {
@@ -295,6 +307,7 @@ object TankProtocol {
                 "config_ack" -> json.decodeFromJsonElement(ConfigAck.serializer(), element)
                 "pong" -> json.decodeFromJsonElement(Pong.serializer(), element)
                 "bind_ack" -> json.decodeFromJsonElement(BindAck.serializer(), element)
+                "match_ack" -> json.decodeFromJsonElement(MatchAck.serializer(), element)
                 "arena_state" -> json.decodeFromJsonElement(ArenaState.serializer(), element)
                 else -> null
             }

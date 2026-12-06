@@ -75,6 +75,13 @@ class HubWsClient {
 
     private val _matchState = MutableStateFlow("idle")
     val matchState: StateFlow<String> = _matchState.asStateFlow()
+    private val _lobby = MutableStateFlow<TankProtocol.PlayerLobby?>(null)
+    val lobby = _lobby.asStateFlow()
+    private val _starting = MutableStateFlow(false)
+    val starting = _starting.asStateFlow()
+    private var startTimeout: Job? = null
+    private val _startErrors = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val startErrors = _startErrors
 
     private val _matchRemainingS = MutableStateFlow(100f)
     val matchRemainingS: StateFlow<Float> = _matchRemainingS.asStateFlow()
@@ -246,6 +253,8 @@ class HubWsClient {
                         is TankProtocol.ArenaState -> synchronized(lock) {
                             if (client !== this) return
                             _matchState.value = msg.matchState
+                            _lobby.value = msg.lobby
+                            if (msg.matchState == "running") clearStartLocked()
                             _matchRemainingS.value = msg.remainingS
                             _arenaScores.value = msg.scores
                             _leaderboard.value = msg.leaderboard
@@ -271,6 +280,12 @@ class HubWsClient {
                                     charging = car.charging,
                                     chassisOnline = car.online
                                 )
+                            }
+                        }
+                        is TankProtocol.MatchAck -> synchronized(lock) {
+                            if (client === this && msg.cmd == "player_start") {
+                                clearStartLocked()
+                                if (!msg.ok) _startErrors.tryEmit(msg.message.ifBlank { "主控未能开赛" })
                             }
                         }
                         else -> Unit
@@ -306,6 +321,8 @@ class HubWsClient {
     }
 
     private fun clearBindingLocked() {
+        clearStartLocked()
+        _lobby.value = null
         bindTimeoutJob?.cancel()
         bindTimeoutJob = null
         _pendingCarId.value = null
@@ -332,6 +349,30 @@ class HubWsClient {
             ws.send(payload)
             true
         }.getOrDefault(false)
+    }
+
+    private fun clearStartLocked() {
+        startTimeout?.cancel()
+        startTimeout = null
+        _starting.value = false
+    }
+
+    fun startPlayerMatch(): Boolean = synchronized(lock) {
+        val car = _confirmedCarId.value ?: return@synchronized false
+        if (!_hubConnected.value || !_boundCarOnline.value || _lobby.value?.hostCar != car ||
+            _starting.value || _matchState.value !in setOf("idle", "finished")) return@synchronized false
+        if (!sendRaw("""{"type":"player_start"}""")) return@synchronized false
+        _starting.value = true
+        startTimeout = scope.launch {
+            delay(5000)
+            synchronized(lock) {
+                if (_starting.value && _matchState.value in setOf("idle", "finished")) {
+                    _starting.value = false
+                    _startErrors.tryEmit("主控尚未确认开赛，可以重试")
+                }
+            }
+        }
+        true
     }
 
     fun sendMove(x: Float, y: Float): Boolean {

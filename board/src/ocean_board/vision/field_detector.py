@@ -41,8 +41,10 @@ class FieldDetector:
         self._pixel_to_world = pixel_to_world
         wp = config.arena.whirlpool
         angles = np.linspace(0, 2 * math.pi, 1024, endpoint=False)
+        sin = np.sin(angles)
+        vertical_radius = np.where(sin < 0, wp.lower_ry or wp.ry, wp.ry)
         self.whirlpool_polygon = np.column_stack(
-            (wp.cx + wp.rx * np.cos(angles), wp.cy + wp.ry * np.sin(angles))
+            (wp.cx + wp.rx * np.cos(angles), wp.cy + vertical_radius * sin)
         ).astype(np.float32)
 
     @staticmethod
@@ -68,10 +70,11 @@ class FieldDetector:
     def point_in_danger(self, x: float, y: float) -> bool:
         a = self._config.arena
         wp = a.whirlpool
+        radius_y = (wp.lower_ry or wp.ry) if y < wp.cy else wp.ry
         return (
             y < a.buoy_y_min
             or y > a.buoy_y_max
-            or (((x - wp.cx) / wp.rx) ** 2 + ((y - wp.cy) / wp.ry) ** 2 <= 1)
+            or (((x - wp.cx) / wp.rx) ** 2 + ((y - wp.cy) / radius_y) ** 2 <= 1)
         )
 
     def danger_overlap_ratio(
@@ -110,8 +113,11 @@ class FieldDetector:
                 np.float32,
             ),
         ]
-        area = max(cv2.intersectConvexConvex(car, h)[0] for h in hazards)
-        return min(1.0, max(0.0, area / size**2))
+        # OpenCV uses an absolute tolerance for nearly parallel polygon edges.
+        # In metres it can drop part of the overlap at the measured whirlpool edge.
+        car_mm = car * 1000
+        area_mm2 = max(cv2.intersectConvexConvex(car_mm, h * 1000)[0] for h in hazards)
+        return min(1.0, max(0.0, area_mm2 / (size * 1000) ** 2))
 
     def point_in_island(self, x: float, y: float, margin: float = 0.0) -> bool:
         return any(

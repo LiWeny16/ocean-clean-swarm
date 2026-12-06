@@ -389,11 +389,13 @@ class AIBotController:
     ):
         if (
             not pose.visible
-            or penalty_state == "PENALTY"
+            or penalty_state in ("PENALTY", "ELIMINATED")
             or role not in ("ai_safe", "ai_risky")
         ):
             return 0.0, 0.0
-        if penalty_state == "RECOVERY":
+        if penalty_state in ("RECOVERY", "IMMUNE") and self._detector.danger_overlap_ratio(
+            pose.x, pose.y, yaw_deg=pose.yaw_deg
+        ) > 0:
             return self._recover(pose, occupied, patrol.steer if patrol else _steer_toward)
         if patrol is not None:
             return patrol.motion(pose, occupied)

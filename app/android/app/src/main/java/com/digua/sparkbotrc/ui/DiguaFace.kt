@@ -57,7 +57,8 @@ internal fun rememberDiguaExpression(
     return when {
         !online -> "sleepy"
         snapshot?.penaltyState == "PENALTY" -> "shocked"
-        snapshot?.penaltyState == "RECOVERY" -> "embarrassed"
+        snapshot?.penaltyState in setOf("RECOVERY", "IMMUNE") -> "embarrassed"
+        snapshot?.penaltyState == "ELIMINATED" -> "sad"
         reaction != null -> reaction
         matchState == "preparing" -> "surprised"
         matchState == "paused" -> "sleepy"

@@ -49,4 +49,9 @@ async def test_s100_camera_recording_penalizes_the_bound_orange_car(tmp_path):
     for t in (10, 10.1, 10.21, 13.22):
         await engine._update_penalties(t)
     assert [m["mode"] for m in messages if m["type"] == "light"][-2:] == [9, 10]
-    assert fleet.get_slot("A2").penalty_state == "RECOVERY"
+    assert fleet.get_slot("A2").penalty_state == "IMMUNE"
+    x, y = cfg.arena.whirlpool.lower_edge_reference_m
+    assert 0.34 < engine._detector.danger_overlap_ratio(x, y, yaw_deg=172) < 0.36
+    # Same stationary A2 in the next live camera sequence; the center shifted ~3 mm.
+    assert 0.31 < engine._detector.danger_overlap_ratio(0.496, 0.349, yaw_deg=176.2) < 0.33
+    assert engine._detector.danger_overlap_ratio(x, y - 0.005, yaw_deg=172) < 0.30

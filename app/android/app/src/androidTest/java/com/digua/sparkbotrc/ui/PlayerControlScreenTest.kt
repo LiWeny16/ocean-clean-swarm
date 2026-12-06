@@ -73,6 +73,25 @@ class PlayerControlScreenTest {
         compose.onNodeWithTag("throttle-control").assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "已回中"))
     }
 
+    @Test fun startButtonFollowsTheFirstBoardedCaptain() {
+        val lobby = mutableStateOf(TankProtocol.PlayerLobby(2, 4, "A2"))
+        var starts = 0
+        compose.setContent {
+            MaterialTheme {
+                PlayerControlScreen("A1", "idle", 100f, snapshot.value, true, input.value,
+                    onThrottle = {}, onSteer = {}, onStop = {}, onBack = {}, onSettings = {},
+                    onAdmin = {}, lobby = lobby.value, onStart = { starts++ })
+            }
+        }
+        compose.onNodeWithText("已登船 2/4 人").assertIsDisplayed()
+        compose.onNodeWithText("等待 A2 船长开赛").assertIsDisplayed()
+        compose.onNodeWithTag("player-start").assertDoesNotExist()
+        compose.runOnIdle { lobby.value = TankProtocol.PlayerLobby(1, 4, "A1") }
+        compose.onNodeWithText("已登船 1/4 人").assertIsDisplayed()
+        compose.onNodeWithTag("player-start").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(1, starts) }
+    }
+
     @Test fun reverseAndCancelReturnToNeutral() {
         render()
         val origin = center("throttle-control")
@@ -87,7 +106,7 @@ class PlayerControlScreenTest {
         startThrottle()
         compose.runOnIdle { snapshot.value = snapshot.value.copy(penaltyState = "PENALTY", locked = true, penaltyRemainingS = 3f) }
         compose.onNodeWithTag("throttle-control").assertIsNotEnabled()
-        compose.onNodeWithText("惩罚中 3 秒 · 操控已锁定").assertIsDisplayed()
+        compose.onNodeWithText("第 1 次警告 · 罚停 3 秒").assertIsDisplayed()
         compose.runOnIdle { assertEquals(0f to 0f, input.value) }
         compose.runOnIdle { snapshot.value = snapshot.value.copy(penaltyState = "RECOVERY", locked = false) }
         compose.onNodeWithTag("throttle-control").assertIsEnabled()

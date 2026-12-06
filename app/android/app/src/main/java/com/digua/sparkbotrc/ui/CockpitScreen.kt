@@ -105,12 +105,16 @@ fun CockpitScreen(
     onRetryServer: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAdmin: () -> Unit = {},
-    onStopPlayerMotion: () -> Unit
+    onStopPlayerMotion: () -> Unit,
+    playerLobby: TankProtocol.PlayerLobby? = null,
+    startingMatch: Boolean = false,
+    onStartMatch: () -> Unit = {}
 ) {
     if (hubMode) {
         PlayerCockpitScreen(selectedCarId, matchState, matchRemainingS, arenaCars[selectedCarId],
             hubConnected && clientConnected, joystickXY, onThrottleChanged, onSteerChanged, onStopPlayerMotion,
-            onBackToDock, onOpenSettings, onOpenAdmin, arenaMapFrame, onEmergencyStop)
+            onBackToDock, onOpenSettings, onOpenAdmin, arenaMapFrame, onEmergencyStop,
+            playerLobby, startingMatch, onStartMatch)
         return
     }
     val context = LocalContext.current
