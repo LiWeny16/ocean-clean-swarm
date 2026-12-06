@@ -82,7 +82,7 @@
     {
       "id": "island_rdk",
       "center_cm": [
-        122,
+        123.5,
         74.5
       ],
       "size_cm": [
@@ -154,12 +154,12 @@
     {
       "id": "lower_a",
       "center_cm": [
-        158,
-        49
+        141,
+        66
       ],
       "size_cm": [
-        32,
-        14
+        14,
+        32
       ],
       "trash_type": "foam",
       "score": 2,
@@ -168,12 +168,12 @@
     {
       "id": "lower_b",
       "center_cm": [
-        161,
-        64
+        156,
+        66
       ],
       "size_cm": [
-        26,
-        12
+        12,
+        26
       ],
       "trash_type": "bottle_cap",
       "score": 4,
@@ -182,12 +182,12 @@
     {
       "id": "lower_c",
       "center_cm": [
-        164,
-        77
+        169,
+        66
       ],
       "size_cm": [
-        20,
-        10
+        10,
+        20
       ],
       "trash_type": "fishing_net",
       "score": 6,
