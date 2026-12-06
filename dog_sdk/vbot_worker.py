@@ -28,7 +28,6 @@ from software_msgs.srv import LowlevelAction
 from speech_msgs.srv import VolumeControl
 import websockets
 from arena_host import ArenaHost
-from model_commentary import ModelCommentary
 
 logger = logging.getLogger("vbot_worker")
 
@@ -60,7 +59,6 @@ class VbotRosBridge(Node):
         self.create_subscription(LocomotionStatus, "/locomotion/status", self._on_loco, loco_qos)
 
         self.vol_cli = self.create_client(VolumeControl, "/volume_control")
-        self.commentary = ModelCommentary.load()
         self.speak_cli = self.create_client(SetSpeak, "/set_speak")
         self.emotion_cli = self.create_client(PlayEmotion, "/display_node/play_emotion")
         self.light_cli = self.create_client(LightControl, "/light_node/control")
@@ -81,14 +79,14 @@ class VbotRosBridge(Node):
             req.volume = vol
             self.vol_cli.call_async(req)
 
-    def speak(self, text: str, req_id: str):
+    def speak(self, text: str, req_id: str, *, pre_check: bool = False):
         if not text or not self.speak_cli.service_is_ready():
             return
         req = SetSpeak.Request()
         req.target_state = 1
         req.mode = SetSpeak.Request.HUMAN_VOICE
         req.req_id = req_id
-        req.pre_check = False
+        req.pre_check = pre_check
         req.machine_language_name = ""
         req.human_language_text = text
         return self.speak_cli.call_async(req)
@@ -123,12 +121,6 @@ class VbotRosBridge(Node):
             req.req_id = f"ocean-stop-speech-{nonce}"
             future = self.speak_cli.call_async(req)
             future.add_done_callback(self._on_speech_stopped)
-        if self.head_cli.service_is_ready():
-            req = HeadAction.Request()
-            req.target_state = 0
-            req.mode = req.ANGLE_CONTROL
-            req.req_id = f"ocean-stop-head-{nonce}"
-            self.head_cli.call_async(req)
 
     @staticmethod
     def _on_speech_stopped(future) -> None:
@@ -147,6 +139,12 @@ class VbotRosBridge(Node):
         self.host_turn(0)
         if self.loco_action not in ("", "QUIET_PASSIVE", "PASSIVE", "FIXED_LAYDOWN"):
             self.host_posture("stop", "ocean-stop-posture")
+        if self.head_cli.service_is_ready():
+            req = HeadAction.Request()
+            req.target_state = 0
+            req.mode = req.ANGLE_CONTROL
+            req.req_id = "ocean-stop-head"
+            self.head_cli.call_async(req)
         self.interrupt_host_output()
         if self.emotion_cli.service_is_ready():
             req = PlayEmotion.Request(target_state=0, req_id="ocean-stop-face")
@@ -200,7 +198,7 @@ class VbotRosBridge(Node):
 
 
 async def acknowledge_control(ws, host: ArenaHost, action: str) -> None:
-    enabled = host.control("stop") if action == "stop" else await host.confirm_control(action)
+    enabled = host.control(action)
     await ws.send(json.dumps({"type": "dog_control_ack", "action": action, "stopped": not enabled}))
 
 
@@ -219,7 +217,6 @@ async def ws_loop(hub_url: str, node: VbotRosBridge) -> None:
                         }
                     )
                 )
-                pending = None
                 try:
                     async for raw in ws:
                         if not isinstance(raw, str):
@@ -228,13 +225,7 @@ async def ws_loop(hub_url: str, node: VbotRosBridge) -> None:
                         if data.get("type") == "dog_control":
                             action = data.get("action")
                             if action in ("stop", "resume", "sync"):
-                                if pending is not None:
-                                    pending.cancel()
-                                    await asyncio.gather(pending, return_exceptions=True)
-                                if action == "stop":
-                                    await acknowledge_control(ws, node.arena_host, action)
-                                else:
-                                    pending = asyncio.create_task(acknowledge_control(ws, node.arena_host, action))
+                                await acknowledge_control(ws, node.arena_host, action)
                         elif data.get("type") == "dog_react":
                             logger.info(
                                 "React event=%s motion=%s vol=%s text=%s",
@@ -255,9 +246,6 @@ async def ws_loop(hub_url: str, node: VbotRosBridge) -> None:
                             )
                 finally:
                     node.arena_host.control("hold")
-                    if pending is not None:
-                        pending.cancel()
-                        await asyncio.gather(pending, return_exceptions=True)
         except Exception as exc:
             node.arena_host.control("hold")
             logger.warning("Hub connection lost (%s); reconnecting in 2s...", exc)
@@ -274,7 +262,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
     rclpy.init()
     node = VbotRosBridge()
-    node.arena_host = ArenaHost(node, node.commentary, args.hub)
+    node.arena_host = ArenaHost(node, args.hub)
     spin_thread = threading.Thread(target=rclpy.spin, args=(node,), daemon=True)
     spin_thread.start()
 
@@ -284,8 +272,6 @@ def main() -> None:
         pass
     finally:
         node.arena_host.close()
-        if node.commentary:
-            node.commentary.close()
         node.destroy_node()
         rclpy.shutdown()
 

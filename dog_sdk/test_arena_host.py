@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import itertools
 import json
 import queue
@@ -12,11 +11,11 @@ from collections import deque
 from concurrent.futures import Future
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from arena_host import ArenaHost, Priority, SpeechClock, _matches_playback
 from arena_music import ArenaMusic, FRAME_SAMPLES
-from arena_presenter import AWAKE, AWAKE_EN, RULES, Cue, WakeWord, match_cues, speakable_segments, status_line
+from arena_presenter import AWAKE, AWAKE_EN, INTRO, RULES, Cue, WakeWord, match_cues, speakable_segments, status_line
 from arena_tools import TOOLS, checked_args, select_tools
 from model_commentary import ToolCall
 
@@ -110,62 +109,27 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(select_tools("Tell me a joke", "chat"), [])
         self.assertEqual(len(select_tools("nod and tell me the score", "score")), 2)
 
-    def test_tool_result_reenters_the_same_streaming_turn(self):
-        host = test_host()
-        called = ToolCall("t1", "get_game_state", "{}")
-        transcript = []
-
-        def dialogue(messages, cancel, *, tools):
-            transcript.append((list(messages), tools))
-            if tools:
-                yield (called,)
-            else:
-                yield "黄队领先。"
-
-        host.model.stream_dialogue.side_effect = dialogue
-        host._run_tool = Mock(return_value=SimpleNamespace(data="黄队10分", image=None, gesture=None))
-        messages = [{"role": "user", "content": "谁领先"}]
-        result = list(host._stream_answer(messages, "谁领先", "score", None, threading.Event(),
-                                          [TOOLS["get_game_state"]]))
-        self.assertEqual([cue.text for cue in result], ["黄队领先。"])
-        self.assertEqual(transcript[1][0][-1], {"role": "tool", "tool_call_id": "t1", "content": "黄队10分"})
-
-
 def test_host():
     host = ArenaHost.__new__(ArenaHost)
     host._guard = threading.RLock()
     host._closed = threading.Event()
     host._cancel = threading.Event()
     host._turn = None
-    host._voice_ready = True
     host._stopped = False
     host._snapshot = None
-    host._stop_generation = 0
-    host._restore_request = None
     host._latched = False
-    host._inhibited = False
     host._clock = None
     host._playback_requested_at = 0.0
     host._wake = WakeWord()
     host._counter = itertools.count()
     host._jobs = queue.PriorityQueue()
-    host._history = deque(maxlen=6)
     host._spoken = deque(maxlen=5)
-    host._events = deque(maxlen=8)
     host._heard = ("", 0)
     host._audience_revision = 0
-    host._gaze_revision = 0
-    host._gaze_yaw = 0.0
-    host._gaze_pitch = 0.0
-    host._head_gaze_sent = None
-    host._head_gesture_until = 0.0
-    host._partial_wake_at = None
     host._input = None
-    host._follow = Mock()
-    host._follow.active = False
-    host._request_gaze = Mock()
     host.bridge = Mock()
-    host.model = Mock()
+    host._control = Mock()
+    host._control_msg = SimpleNamespace(Request=lambda data: data)
     return host
 
 
@@ -200,36 +164,66 @@ class HostControlTests(unittest.TestCase):
         tick("running")
         self.assertEqual(frames[-1], (2, first))
 
-    def test_reconnect_confirms_delayed_restore_without_latching_or_reissuing_it(self):
+    def test_reconnect_restores_host_audio_without_unlocking_the_chassis(self):
         host = test_host()
-        host._stopped = host._inhibited = True
-        host._control = Mock()
-        host._control_msg = SimpleNamespace(Request=lambda data: data)
-        slow = Future()
-        host._control.call_async.return_value = slow
-        def late_reply(future, timeout, cancel):
-            future.set_result(SimpleNamespace(success=True))
-            return None
-        with patch("arena_host._result", side_effect=late_reply):
-            self.assertTrue(asyncio.run(host.confirm_control("sync")))
-        host._control.call_async.assert_called_once_with(True)
+        host._control.call_async.side_effect = AssertionError("Chassis interlock is independent")
+        host.control("hold")
+        self.assertTrue(host.control("sync"))
         self.assertFalse(host._stopped)
         host._latched = host._stopped = True
-        self.assertFalse(asyncio.run(host.confirm_control("sync")))
-        self.assertFalse(host.control("resume", expected_epoch=host._stop_generation - 1))
+        self.assertFalse(host.control("sync"))
+        with tempfile.TemporaryDirectory() as folder, patch("arena_host.LATCH", Path(folder) / "latch"):
+            self.assertTrue(host.control("resume"))
+        host._hear("打头大头")
+        self.assertEqual(host._jobs.get_nowait()[-1], AWAKE)
+        host._control.call_async.assert_not_called()
+
+    def test_native_wake_and_microphone_transcript_acknowledge_one_call(self):
+        host = test_host()
+        def native(word):
+            host._voice(SimpleNamespace(payload_type=1, payload_wake_up_event=SimpleNamespace(keyword=word)))
+        native("陌生词")
+        self.assertTrue(host._jobs.empty())
+        native("大头大头")
+        host._hear("打头大头")
+        self.assertEqual(host._jobs.get_nowait()[-1], AWAKE)
+        self.assertTrue(host._jobs.empty())
+        self.assertEqual(host._answer("跟我走"), (INTRO,))
+        host.bridge.host_velocity.assert_not_called()
+
+    def test_native_speech_prepares_then_starts_and_can_be_stopped_between(self):
+        for stop in (False, True):
+            host = test_host()
+            cancel = threading.Event()
+            def respond(text, req_id, *, pre_check=False):
+                future = Future()
+                future.set_result(SimpleNamespace(success=True))
+                if pre_check and stop:
+                    cancel.set()
+                if not pre_check:
+                    host._clock.started.set()
+                    host._clock.finished.set()
+                return future
+            host.bridge.speak.side_effect = respond
+            self.assertEqual(host._present(AWAKE, cancel), not stop)
+            expected = [call(AWAKE.text, "ocean-host-0", pre_check=True)]
+            if not stop:
+                expected.append(call(AWAKE.text, "ocean-host-0"))
+            self.assertEqual(host.bridge.speak.call_args_list, expected)
+            host.bridge.host_posture.assert_not_called()
+            host.bridge._move_head.assert_not_called()
 
     def test_direct_rules_question_uses_official_sorting_rules(self):
         host = test_host()
         host._hear("这个游戏怎么玩")
         question = host._jobs.get_nowait()[-1]
-        self.assertEqual(tuple(host._answer(question, threading.Event())), RULES)
+        self.assertEqual(tuple(host._answer(question)), RULES)
         map_path = Path(__file__).resolve().parents[1] / "board/config/maps/blue_cycle.json"
         rules = json.loads(map_path.read_text(encoding="utf-8"))
         text = "".join(c.text for c in RULES)
         labels = {"foam": "泡沫进绿色 A 区", "bottle_cap": "瓶盖进黄色 B 区", "fishing_net": "渔网进红色 C 区"}
         for zone in rules["scoring_zones"]:
             self.assertIn(f"{labels[zone['trash_type']]}得{zone['score']}分", text)
-        host.model.stream_dialogue.assert_not_called()
         host._hear("退出主持人模式")
         host._jobs.get_nowait()
         self.assertNotIn("set_host_mode", TOOLS)
@@ -262,10 +256,8 @@ class HostControlTests(unittest.TestCase):
         host._hear_partial("大瓜大瓜")
         self.assertTrue(cancel.is_set())
         host.bridge.interrupt_host_output.assert_called_once()
-        host._request_gaze.assert_called_once()
         host._hear("大瓜大瓜，怎么计分")
         self.assertEqual(host._jobs.get_nowait()[-1], "怎么计分")
-        host._request_gaze.assert_called_once()
         host._hear("再告诉我比分")
         self.assertEqual(host._jobs.get_nowait()[-1], "再告诉我比分")
 
@@ -305,5 +297,5 @@ class HostControlTests(unittest.TestCase):
                 self.assertFalse(host.control("sync"))
                 self.assertTrue(host.control("resume"))
                 self.assertFalse(latch.exists())
-        host._follow.stop.assert_called_once()
+        host._control.call_async.assert_called_once_with(False)
         host.bridge.stop_host_outputs.assert_called_once()

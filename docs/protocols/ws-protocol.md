@@ -11,7 +11,7 @@
 | `/ws` 或 `/ws/car` | 4 台 ESP32 SparkBot (`A1`–`A4`) | 保持与 v2.0.0 固件完全兼容并扩展 `car_id` / `set_car_id` / `shake` / `emotion` |
 | `/ws/app` | 4 台 Android 遥控 App | 选择绑定 `A1`–`A4` 后下发遥控指令，接收状态快照 |
 | `/ws/arm` | 机械臂服务（PiPER-X & 擎羽 A03） | 接收 RDK 主控异步任务，回报执行状态与结果 |
-| `/ws/dog` | Vbot 机器狗 (`192.168.1.116`) | 接收游戏进度联动事件，触发高音量中文语音、屏幕表情、灯效与头部/原地动作 |
+| `/ws/dog` | Vbot 机器狗 (`192.168.1.116`) | 接收游戏进度联动事件，触发中文播报、比赛配乐、屏幕表情与灯效 |
 
 ---
 
@@ -215,7 +215,7 @@ v2 不兼容旧垃圾枚举和倍率：删除 `plastic/net/bonus`、`multiplier`
 ## 四、机器狗反馈通道 (`/ws/dog` · Vbot `192.168.1.116`)
 
 - 常驻主持 Worker 以 `{"type":"dog_register","dog_id":"vbot","loco_action":"RL_TROT","host_control":true}` 注册。`loco_action` 取自狗机实际报告。
-- 主控发 `{"type":"dog_control","action":"sync"}` 同步初始状态，或发 `stop`、`resume` 急停和恢复。狗端立即处理控制消息，并以 `{"type":"dog_control_ack","action":"stop","stopped":true}` 回传状态。急停跨重连保持，恢复需要管理员发 `dog_resume` 并收到狗端确认。
+- 主控发 `{"type":"dog_control","action":"sync"}` 同步初始状态，或发 `stop`、`resume` 急停和恢复。狗端立即处理控制消息，并以 `{"type":"dog_control_ack","action":"stop","stopped":true}` 回传状态。急停跨重连保持，管理员发 `dog_resume` 并收到狗端确认后恢复收音、播报与配乐。机身运动锁独立保持。普通断线重连由 `sync` 恢复主持。
 - **RDK 下发游戏进度反馈 `dog_react`**（同时支持从 `/ws/app` 触发测试）：
 ```json
 {

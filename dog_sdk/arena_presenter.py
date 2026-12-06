@@ -39,9 +39,9 @@ RULES_KO = (
     Cue("시간이 끝나면 점수가 높은 차가 이겨요. 동점이면 수거한 개수를 비교하고 개수도 같으면 공동 순위예요.", "cheer_wiggle", "cheer"),
 )
 
-INTRO = Cue("我是大瓜，蓝色循环的海港解说。我会报比分，也能看看面前有什么。想玩的话，问我游戏规则！")
-INTRO_EN = Cue("I'm Dagua, the Blue Cycle host. I can explain the rules, call the score, or look around the arena with you.")
-AWAKE = Cue("大瓜在。说吧，船长！")
+INTRO = Cue("我是蓝色循环的主持人。你可以问我怎么玩、怎么计分，或者哪辆地瓜号领先。")
+INTRO_EN = Cue("I'm Dagua, the Blue Cycle host. Ask me how to play, how to score, or which rover leads.")
+AWAKE = Cue("我在，船长！")
 AWAKE_EN = Cue("I'm here, captain. Go ahead!")
 _WAKE = re.compile(
     r"^[\W_]*(?:(?P<zh>大[\W_]*瓜[\W_]*大[\W_]*瓜|[大打][\W_]*头[\W_]*大[\W_]*头)"
