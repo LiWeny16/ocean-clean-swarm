@@ -155,6 +155,7 @@ class PenaltyConfig(BaseModel):
 
 class GameConfig(BaseModel):
     default_mode: Literal["open", "2p2ai", "3p1ai", "4p0ai"] = "2p2ai"
+    continuous_demo: bool = False
     duration_s: float = Field(default=100.0, gt=0)
     score_settle_s: float = 1.5
     move_jitter_m: float = Field(default=0.006, ge=0)

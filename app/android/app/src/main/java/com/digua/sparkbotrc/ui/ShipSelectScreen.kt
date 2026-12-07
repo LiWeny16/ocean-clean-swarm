@@ -90,21 +90,23 @@ fun ShipSelectScreen(
     onBoardShip: (String) -> Unit,
     onReconnectHub: () -> Unit,
     onOpenSettings: () -> Unit,
-    onEmergencyStop: (() -> Unit)? = null
+    onEmergencyStop: (() -> Unit)? = null,
+    continuousDemo: Boolean = false
 ) {
     val context = LocalContext.current
     val currentSelection = previewCarId?.takeIf { it.isNotEmpty() }
     val selectedMeta = DIGUA_PLAYER_FLEET.firstOrNull { it.id == currentSelection }
     val selectedSnapshot = currentSelection?.let { arenaCars[it] }
-    val canBoard = hubConnected && boardingCarId == null && selectedSnapshot?.canJoin == true
+    val canBoard = hubConnected && boardingCarId == null && currentSelection != null
     val ships = DIGUA_PLAYER_FLEET.mapNotNull { arenaCars[it.id] }
     val captainCount = ships.count { it.claimedBy.isNotBlank() }
     val aiCount = ships.count { it.aiDriven }
-    val phase = when (matchState) {
-        "preparing" -> "赛场准备"
-        "running" -> "竞赛中 · ${matchRemainingS.toInt()} 秒"
-        "paused" -> "比赛暂停"
-        "finished" -> "比赛结束"
+    val phase = when {
+        continuousDemo && matchState == "running" -> "自由演示 · 实时计分"
+        matchState == "preparing" -> "赛场准备"
+        matchState == "running" -> "竞赛中 · ${matchRemainingS.toInt()} 秒"
+        matchState == "paused" -> "比赛暂停"
+        matchState == "finished" -> "比赛结束"
         else -> "等待开赛"
     }
 

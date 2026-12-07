@@ -18,8 +18,7 @@ object TankProtocol {
     const val DEFAULT_RDK_HUB_HOST = "192.168.1.117"
     const val DISCOVER_REQUEST_MAGIC = "SPARKBOT_DISCOVER"
 
-    internal fun permitsManualDrive(matchState: String): Boolean =
-        matchState == "idle" || matchState == "running"
+    internal fun permitsManualDrive(matchState: String): Boolean = true
 
     val json = Json {
         ignoreUnknownKeys = true
@@ -229,6 +228,7 @@ object TankProtocol {
         val ts: Double = 0.0,
         @SerialName("protocol_version") val protocolVersion: Int = 2,
         @SerialName("match_state") val matchState: String = "idle",
+        @SerialName("continuous_demo") val continuousDemo: Boolean = false,
         @SerialName("remaining_s") val remainingS: Float = 100f,
         val scores: ArenaScores = ArenaScores(),
         val leaderboard: List<LeaderboardEntry> = emptyList(),

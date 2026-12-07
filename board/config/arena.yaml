@@ -71,11 +71,12 @@ dog:
 
 game:
   default_mode: "open"
+  continuous_demo: true
   duration_s: 100.0
   initial_per_type: 2
   refill_per_type: 1
   extra_refill_enabled: false
-  manual_trash_setup: false
+  manual_trash_setup: true
   spawn_40s_at_elapsed: 40.0
   spawn_70s_at_elapsed: 70.0
   min_trash_for_70s_refill: 3

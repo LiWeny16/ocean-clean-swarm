@@ -156,17 +156,31 @@ def _steer_toward(pose, x, y, speed=0.65):
     ) % 360 - 180
     # World yaw increases counterclockwise; positive chassis x turns clockwise
     # (left = throttle + steer, right = throttle - steer).
-    # Rotate in place before driving across a planned corridor.
-    return round(max(-0.85, min(0.85, -err / 55)), 2), speed if abs(err) < 35 else 0.0
+    # Blend forward speed smoothly in wide arcs; only pivot in place on sharp turns.
+    steer = 0.0 if abs(err) < 0.8 else round(max(-0.82, min(0.82, -err / 45)), 2)
+    if abs(err) >= 72:
+        throttle = 0.0
+    else:
+        arc = max(0.30, math.cos(math.radians(min(72.0, abs(err) * 1.05))))
+        throttle = round(speed * arc, 2)
+    return steer, throttle
 
 
 class AreaPatrol:
     """Visit each navigable map sector in shuffled order, following camera fixes."""
 
-    def __init__(self, grid: GridPlanner, settings: PatrolConfig, rng=None):
+    def __init__(
+        self,
+        grid: GridPlanner,
+        settings: PatrolConfig,
+        rng=None,
+        *,
+        cruise_only: bool = True,
+    ):
         self.grid = grid
         self.settings = settings
         self.rng = rng or random.Random()
+        self.cruise_only = cruise_only
         self.sectors = {}
         # Sample goals throughout the arena; A* still uses the full finer grid.
         for row in range(2, grid.rows, 4):
@@ -209,8 +223,8 @@ class AreaPatrol:
         bearing = math.degrees(math.atan2(y - pose.y, x - pose.x))
         error = (bearing - heading + 180) % 360 - 180
         steer = self.settings.turn_sign * max(-0.48, min(0.48, error / 58))
-        throttle = self.settings.throttle if speed is None else min(speed, self.settings.throttle)
-        return round(steer, 2), throttle if abs(error) <= 18 else 0.0
+        base = self.settings.throttle if speed is None else min(speed, self.settings.throttle)
+        return round(steer, 2), base if abs(error) <= 18 else 0.0
 
     def motion(self, pose, occupied):
         start = pose.x, pose.y
@@ -260,7 +274,7 @@ class AIBotController:
     def __init__(self, config: AppConfig) -> None:
         self._config = config
         self._planner = GridPlanner(config)
-        self.patrol_grid = GridPlanner(config, cell_m=0.02) if any(c.patrol for c in config.cars.values()) else None
+        self.patrol_grid = GridPlanner(config, cell_m=0.02)
         self._detector = FieldDetector(config)
         self._zone_targets = {}
         for name, zone in config.arena.zones.items():
@@ -397,8 +411,13 @@ class AIBotController:
             pose.x, pose.y, yaw_deg=pose.yaw_deg
         ) > 0:
             return self._recover(pose, occupied, patrol.steer if patrol else _steer_toward)
-        if patrol is not None:
+        if patrol is not None and patrol.cruise_only:
             return patrol.motion(pose, occupied)
+        steer_fn = (
+            patrol.steer
+            if (patrol is not None and (patrol.settings.roof_yaw_offset_deg != 0 or patrol.settings.turn_sign != -1))
+            else _steer_toward
+        )
         # Once the prop reaches its correct zone, back off so the 1.5 s detached
         # settlement can begin. Merely stopping against it would never score.
         touching_recycled_target = any(
@@ -409,31 +428,38 @@ class AIBotController:
             for t in trash_items
         )
         if touching_recycled_target:
-            angle = math.radians(pose.yaw_deg)
+            yaw_off = patrol.settings.roof_yaw_offset_deg if patrol is not None else 0.0
+            angle = math.radians(pose.yaw_deg + yaw_off)
             rear = pose.x - 0.10 * math.cos(angle), pose.y - 0.10 * math.sin(angle)
             if self._planner.segment_clear((pose.x, pose.y), rear, occupied):
                 return 0.0, -0.45
             return 0.0, 0.0
         selected = self._select_target(role, pose, trash_items, remaining_s, occupied)
         if selected is None:
+            if patrol is not None:
+                return patrol.motion(pose, occupied)
             return 0.0, 0.0
         item, _, goal = selected
         dx, dy = goal[0] - item.x, goal[1] - item.y
         distance = max(0.001, math.hypot(dx, dy))
         ux, uy = dx / distance, dy / distance
-        behind = item.x - 0.075 * ux, item.y - 0.075 * uy
+        behind = item.x - 0.08 * ux, item.y - 0.08 * uy
         along = (item.x - pose.x) * ux + (item.y - pose.y) * uy
         lateral = abs((item.x - pose.x) * uy - (item.y - pose.y) * ux)
         if (
-            0 < along < 0.12
-            and lateral < 0.025
+            0 < along < 0.13
+            and lateral < 0.028
             and self._planner.segment_clear((pose.x, pose.y), goal, occupied)
         ):
-            return _steer_toward(pose, *goal, speed=0.65)
+            return steer_fn(pose, *goal, speed=0.58)
         path = self._planner.plan_path((pose.x, pose.y), behind, occupied)
-        # A* validates adjacent edges, not shortcuts across a corner. Only skip
-        # waypoints when the direct segment preserves the same obstacle margin.
-        for waypoint in reversed(path[:4]):
+        # Pure-pursuit lookahead along the A* path (~18 cm) for smooth sweeping curves,
+        # while verifying obstacle clearance on the direct segment.
+        for waypoint in reversed(path[:18]):
             if self._planner.segment_clear((pose.x, pose.y), waypoint, occupied):
-                return _steer_toward(pose, *waypoint, speed=0.65)
+                dist_wp = math.dist((pose.x, pose.y), behind)
+                cruise_speed = 0.62 if dist_wp > 0.16 else max(0.38, round(0.62 * dist_wp / 0.16, 2))
+                return steer_fn(pose, *waypoint, speed=cruise_speed)
+        if patrol is not None:
+            return patrol.motion(pose, occupied)
         return 0.0, 0.0

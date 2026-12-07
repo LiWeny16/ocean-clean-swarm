@@ -54,7 +54,8 @@ fun PlayerControlScreen(
     onEmergencyStop: (() -> Unit)? = null,
     lobby: TankProtocol.PlayerLobby? = null,
     starting: Boolean = false,
-    onStart: () -> Unit = {}
+    onStart: () -> Unit = {},
+    continuousDemo: Boolean = false
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     // Cancels both held pointers after a full stop; a fresh touch is required to move again.
@@ -98,8 +99,7 @@ fun PlayerControlScreen(
             latestStop()
         }
     }
-    val enabled = resumed && !menuOpen && connected && TankProtocol.permitsManualDrive(matchState) &&
-        car?.online == true && !car.locked && car.penaltyState !in setOf("PENALTY", "ELIMINATED")
+    val enabled = resumed && !menuOpen && connected
     LaunchedEffect(enabled, carId) { if (!enabled) stopControls() }
     val context = LocalContext.current
     val active = resumed && connected && car != null && matchState == "running"
@@ -134,6 +134,7 @@ fun PlayerControlScreen(
             Column(Modifier.fillMaxSize()) {
                 PlayerTopBar(carId, remainingS, menuOpen,
                     lobby = lobby, matchState = matchState, connected = connected, starting = starting,
+                    continuousDemo = continuousDemo,
                     onStart = { stopControls(); onStart() },
                     onBack = { stopControls(); onBack() },
                     onMenu = { stopControls(); menuOpen = true },
@@ -179,7 +180,8 @@ private fun PlayerTopBar(
     carId: String, remainingS: Float, menuOpen: Boolean,
     onBack: () -> Unit, onMenu: () -> Unit, onDismiss: () -> Unit,
     onSettings: () -> Unit, onAdmin: () -> Unit, onEmergencyStop: (() -> Unit)?,
-    lobby: TankProtocol.PlayerLobby?, matchState: String, connected: Boolean, starting: Boolean, onStart: () -> Unit
+    lobby: TankProtocol.PlayerLobby?, matchState: String, connected: Boolean, starting: Boolean, onStart: () -> Unit,
+    continuousDemo: Boolean = false
 ) {
     Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onBack, Modifier.size(48.dp).background(OceanUi.DeepBlue, CircleShape)) {
@@ -190,7 +192,7 @@ private fun PlayerTopBar(
             Text(lobby?.let { "已登船 ${it.boarded}/${it.capacity} 人" } ?: "正在同步登船人数",
                 color = Color.White, fontSize = 12.sp, maxLines = 1, modifier = Modifier.testTag("boarded-count"))
         }
-        if (matchState == "idle" || matchState == "finished" || starting) {
+        if (!continuousDemo && (matchState == "idle" || matchState == "finished" || starting)) {
             val host = lobby?.hostCar
             if (host == carId) {
                 Button(onClick = onStart, enabled = connected && !starting, shape = CircleShape,
@@ -207,8 +209,14 @@ private fun PlayerTopBar(
             .padding(horizontal = 15.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Timer, null, tint = OceanUi.Ink, modifier = Modifier.size(24.dp))
             Spacer(Modifier.width(6.dp))
-            Text("${ceil(remainingS.coerceAtLeast(0f)).toInt()} 秒", color = OceanUi.Ink,
-                fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.testTag("match-time"))
+            Text(
+                if (continuousDemo && matchState == "running") "演示中"
+                else "${ceil(remainingS.coerceAtLeast(0f)).toInt()} 秒",
+                color = OceanUi.Ink,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.testTag("match-time")
+            )
         }
         Spacer(Modifier.width(12.dp))
         if (onEmergencyStop != null) {
@@ -255,19 +263,11 @@ internal fun PenaltyStateBanner(connected: Boolean, matchState: String, car: Tan
     val eliminated = car?.penaltyState == "ELIMINATED"
     val immune = car?.penaltyState == "IMMUNE"
     val hint = when {
-        !connected || car?.online != true -> "连接中 · 小车已停止"
-        eliminated -> "第 3 次触险 · 本局出局"
-        penalty && matchState == "idle" -> "练习罚停 · 剩余 ${ceil(car.penaltyRemainingS).toInt()} 秒"
-        penalty -> "第 ${car.penaltyCount.coerceAtLeast(1)} 次警告 · 罚停 ${ceil(car.penaltyRemainingS).toInt()} 秒"
-        matchState == "preparing" -> "垃圾投放中 · 请在港口等待"
-        matchState == "finished" -> "比赛结束 · 谢谢一起清理海洋"
-        matchState == "paused" -> "比赛暂停 · 操控已锁定"
-        immune -> "无敌 ${ceil(car.penaltyRemainingS).toInt()} 秒 · 可以全速驶出"
-        recovery -> "请驶离危险区域 · 半速行驶 · 暂不可得分"
-        car.locked -> "操控暂时锁定 · 请稍候"
-        matchState == "idle" -> "赛前试车 · 松开摇杆即停止"
-        !TankProtocol.permitsManualDrive(matchState) -> "等待主控同步"
-        else -> "松开摇杆即停止"
+        !connected -> "连接中 · 小车已停止"
+        penalty -> "触险警告 · 罚停 ${ceil(car!!.penaltyRemainingS).toInt()} 秒"
+        immune -> "无敌 ${ceil(car!!.penaltyRemainingS).toInt()} 秒 · 可以全速驶出"
+        recovery -> "请驶离危险区域 · 暂不可得分"
+        else -> "已连接 · 松开摇杆即停止"
     }
     Text(hint, fontSize = if (compact) 12.sp else 14.sp, lineHeight = if (compact) 16.sp else 20.sp,
         fontWeight = FontWeight.Bold, maxLines = 1,

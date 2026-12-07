@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from ocean_board.config import AppConfig, CarRole
+from ocean_board.config import AppConfig, CarRole, PatrolConfig
 from ocean_board.game.ai_bot import AIBotController, AreaPatrol
 from ocean_board.hub.arm_bridge import ArmBridge
 from ocean_board.hub.dog_bridge import DogBridge
@@ -66,10 +66,14 @@ class GameEngine:
         self._tracker = MarkerTracker(config)
         self._detector = FieldDetector(config, self._tracker.pixel_to_world)
         self._ai_bot = AIBotController(config)
-        self.match_state = "idle"
-        self._fleet.enable_pregame_drive()
+        self._demo_mode = bool(config.game.continuous_demo)
+        self.match_state = "running" if self._demo_mode else "idle"
+        if self._demo_mode:
+            self._fleet.set_open_play(True)
+        else:
+            self._fleet.enable_pregame_drive()
         self.match_elapsed_s = 0.0
-        self.match_remaining_s = config.game.duration_s
+        self.match_remaining_s = 0.0 if self._demo_mode else config.game.duration_s
         self._last_tick_ts = time.monotonic()
         self.scores = {"A": 0, "B": 0, "C": 0, "total": 0}
         self.recycled_counts = dict.fromkeys(config.trash_types, 0)
@@ -89,6 +93,7 @@ class GameEngine:
         self.last_error = ""
         self._ai_pending: dict[str, tuple] = {}
         self._ai_requested: dict[str, float] = {}
+        self._ai_progress: dict[str, tuple[float, float, float, float]] = {}
         self._patrols: dict[str, tuple[int, int, AreaPatrol]] = {}
         self._latest_frame_bgr: Any = None
         self._latest_frame_ts: float = 0.0
@@ -278,6 +283,8 @@ class GameEngine:
             # Pauses never count as the continuous 1.5-second scoring window.
             for tr in self._tracked_trash.values():
                 tr.settled_since = None
+            if self._demo_mode:
+                self._fleet.enable_pregame_drive()
             await self._unlock_active()
 
     async def reset_match(self) -> None:
@@ -285,10 +292,13 @@ class GameEngine:
             raise ValueError("Wait for the arm to return to standby before resetting")
         self._epoch += 1
         epoch = self._epoch
-        self.match_state = "preparing" if self._starting else "idle"
+        if self._demo_mode and not self._starting:
+            self.match_state = "running"
+        else:
+            self.match_state = "preparing" if self._starting else "idle"
         self._arm_bridge.reset_show_estop()
         self.match_elapsed_s = 0.0
-        self.match_remaining_s = self._config.game.duration_s
+        self.match_remaining_s = 0.0 if self._demo_mode else self._config.game.duration_s
         self.scores = {"A": 0, "B": 0, "C": 0, "total": 0}
         self.recycled_counts = dict.fromkeys(self._config.trash_types, 0)
         self._tracked_trash.clear()
@@ -299,11 +309,17 @@ class GameEngine:
         self._spawn_40s_done = self._spawn_70s_done = False
         self.last_error = ""
         self._fleet.reset_match_stats()
-        await self._lock_all()
+        if self._demo_mode and not self._starting:
+            self._field_stopped = False
+            if self._demo_mode:
+                self._fleet.enable_pregame_drive()
+            await self._unlock_active()
+        else:
+            await self._lock_all()
         for cid in self._fleet.all_slots():
             await self._fleet.send_command(cid, {"type": "speed", "coeff": 1.0})
             await self._fleet.send_command(cid, {"type": "light", "mode": 2})
-        if self.match_state == "idle" and epoch == self._epoch:
+        if (self.match_state == "idle" or self._demo_mode) and epoch == self._epoch:
             self._fleet.enable_pregame_drive()
 
     async def finish_match(self) -> None:
@@ -328,6 +344,14 @@ class GameEngine:
             if cmd == "match_start":
                 await self.start_match(str(raw.get("mode", self._config.game.default_mode)))
             elif cmd == "player_start":
+                if self._demo_mode and self.match_state == "running" and not self._field_stopped:
+                    return {
+                        "type": "match_ack",
+                        "ok": True,
+                        "cmd": cmd,
+                        "match_state": self.match_state,
+                        "message": "",
+                    }
                 if self._field_stopped or (self.match_state == "idle" and not self._fleet.practice_enabled):
                     raise ValueError("场地已停止，请裁判复位")
                 if self.match_state not in ("idle", "finished") or self._starting:
@@ -347,6 +371,7 @@ class GameEngine:
                 if cmd == "estop_all":
                     await self._arm_bridge.estop_all()
             elif cmd == "match_resume":
+                self._field_stopped = False
                 await self.resume_match()
             elif cmd == "match_reset":
                 await self.reset_match()
@@ -511,6 +536,7 @@ class GameEngine:
             "protocol_version": 2,
             "ts": round(time.time(), 3),
             "match_state": self.match_state,
+            "continuous_demo": self._demo_mode,
             "elapsed_s": round(self.match_elapsed_s, 1),
             "remaining_s": round(self.match_remaining_s, 1),
             "scores": dict(self.scores),
@@ -566,7 +592,12 @@ class GameEngine:
                 if not practice:
                     slot.penalty_count += 1
                 slot.penalty_until_ts = now + p.penalty_duration_s
-                await self._fleet.apply_penalty_state(cid, "ELIMINATED" if slot.penalty_count >= 3 else "PENALTY")
+                next_state = (
+                    "PENALTY"
+                    if (practice or self._demo_mode or slot.penalty_count < 3)
+                    else "ELIMINATED"
+                )
+                await self._fleet.apply_penalty_state(cid, next_state)
             elif slot.penalty_state == "IMMUNE":
                 slot.penalty_until_ts = 0.0
                 await self._fleet.apply_penalty_state(cid, "NORMAL")
@@ -764,6 +795,37 @@ class GameEngine:
             timeout_s=15,
         )
 
+    def _smooth_ai_motion(
+        self,
+        cid: str,
+        slot: Any,
+        ax: float,
+        ay: float,
+        now: float,
+    ) -> tuple[float, float]:
+        if not self._demo_mode:
+            return ax, ay
+        if ax == 0.0 and ay == 0.0:
+            self._ai_progress.pop(cid, None)
+            return 0.0, 0.0
+        px, py, since, unstick_until = self._ai_progress.get(
+            cid, (slot.pose.x, slot.pose.y, now, 0.0)
+        )
+        if now < unstick_until:
+            return -0.35, -0.45
+        if math.hypot(slot.pose.x - px, slot.pose.y - py) >= 0.025:
+            px, py, since = slot.pose.x, slot.pose.y, now
+        elif abs(ay) > 0.15 and (now - since) > 2.4:
+            self._ai_progress[cid] = (slot.pose.x, slot.pose.y, now, now + 0.7)
+            self._patrols.pop(cid, None)
+            return -0.35, -0.45
+        self._ai_progress[cid] = (px, py, since, 0.0)
+
+        prev_x, prev_y = slot.last_motion
+        sx = prev_x + max(-0.30, min(0.30, ax - prev_x))
+        sy = prev_y + max(-0.25, min(0.25, ay - prev_y))
+        return round(sx, 2), round(sy, 2)
+
     async def _drive_ai(self, now: float) -> None:
         # Planning runs off the event loop so camera/scoring/estop stay responsive.
         # At most one outstanding decision per car; discard results from an old
@@ -773,6 +835,7 @@ class GameEngine:
             role = slot.control_role
             if role == "player" or not slot.online or slot.penalty_state == "ELIMINATED":
                 self._patrols.pop(cid, None)
+                self._ai_progress.pop(cid, None)
                 if pending is not None:
                     task = self._ai_pending.pop(cid)[0]
                     if task.done() and not task.cancelled():
@@ -799,20 +862,24 @@ class GameEngine:
                     and yaw_change <= 35
                 )
                 if self.match_state == "running":
-                    await self._fleet.send_move(
-                        cid, ax if fresh else 0.0, ay if fresh else 0.0, source="ai_bot"
-                    )
+                    if fresh:
+                        out_x, out_y = self._smooth_ai_motion(cid, slot, ax, ay, now)
+                    else:
+                        out_x, out_y = 0.0, 0.0
+                    await self._fleet.send_move(cid, out_x, out_y, source="ai_bot")
             if self.match_state != "running":
                 continue
             if not slot.pose.visible:
                 self._patrols.pop(cid, None)
+                self._ai_progress.pop(cid, None)
                 stale = self._ai_pending.pop(cid, None)
                 if stale is not None:
                     stale[0].cancel()
                 if slot.last_motion != (0.0, 0.0):
                     await self._fleet.send_stop(cid)
                 continue
-            if cid in self._ai_pending or now - self._ai_requested.get(cid, 0) < 0.25:
+            cadence = 0.15 if self._demo_mode else 0.25
+            if cid in self._ai_pending or now - self._ai_requested.get(cid, 0) < cadence:
                 continue
             occupied = [
                 (s.pose.x, s.pose.y)
@@ -827,12 +894,19 @@ class GameEngine:
             origin = slot.pose.model_copy(deep=True)
             patrol = None
             settings = self._config.cars[cid].patrol
-            if settings is not None:
+            if settings is not None or self._demo_mode:
                 session = self._patrols.get(cid)
                 if session is None or session[:2] != (self._epoch, slot.control_epoch):
-                    session = self._epoch, slot.control_epoch, AreaPatrol(self._ai_bot.patrol_grid, settings)
+                    patrol_cfg = settings or PatrolConfig(throttle=0.44)
+                    patrol_obj = AreaPatrol(
+                        self._ai_bot.patrol_grid,
+                        patrol_cfg,
+                        cruise_only=(not self._demo_mode and settings is not None),
+                    )
+                    session = self._epoch, slot.control_epoch, patrol_obj
                     self._patrols[cid] = session
                 patrol = session[2]
+            remaining_budget = math.inf if self._demo_mode else self.match_remaining_s
             task = asyncio.create_task(
                 asyncio.to_thread(
                     self._ai_bot.compute_motion,
@@ -840,7 +914,7 @@ class GameEngine:
                     origin,
                     slot.penalty_state,
                     trash,
-                    self.match_remaining_s,
+                    remaining_budget,
                     occupied,
                     patrol,
                 )
@@ -884,41 +958,48 @@ class GameEngine:
             if self.match_state == "running":
                 self.match_elapsed_s += max(0, now - self._last_tick_ts)
                 self._last_tick_ts = now
-                self.match_remaining_s = max(
-                    0, self._config.game.duration_s - self.match_elapsed_s
-                )
-                if self.match_remaining_s <= 0:
-                    await self.finish_match()
-                else:
+                if self._demo_mode:
+                    self.match_remaining_s = 0.0
                     await self._update_penalties(now)
                     await self._update_trash_and_scoring(now)
-                    if (
-                        not self._spawn_40s_done
-                        and self.match_elapsed_s
-                        >= self._config.game.spawn_40s_at_elapsed
-                    ):
-                        self._spawn_40s_done = True
-                        self._spawn_bg(
-                            self._spawn_batch(self._config.game.refill_per_type)
-                        )
-                        await asyncio.sleep(0)
-                    if (
-                        self._config.game.extra_refill_enabled
-                        and not self._spawn_70s_done
-                        and self.match_elapsed_s
-                        >= self._config.game.spawn_70s_at_elapsed
-                    ):
-                        self._spawn_70s_done = True
+                    if self.match_state == "running":
+                        await self._drive_ai(now)
+                else:
+                    self.match_remaining_s = max(
+                        0, self._config.game.duration_s - self.match_elapsed_s
+                    )
+                    if self.match_remaining_s <= 0:
+                        await self.finish_match()
+                    else:
+                        await self._update_penalties(now)
+                        await self._update_trash_and_scoring(now)
                         if (
-                            sum(not t.scored for t in self._tracked_trash.values())
-                            <= self._config.game.min_trash_for_70s_refill
+                            not self._spawn_40s_done
+                            and self.match_elapsed_s
+                            >= self._config.game.spawn_40s_at_elapsed
                         ):
+                            self._spawn_40s_done = True
                             self._spawn_bg(
                                 self._spawn_batch(self._config.game.refill_per_type)
                             )
                             await asyncio.sleep(0)
-                    if self.match_state == "running":
-                        await self._drive_ai(now)
+                        if (
+                            self._config.game.extra_refill_enabled
+                            and not self._spawn_70s_done
+                            and self.match_elapsed_s
+                            >= self._config.game.spawn_70s_at_elapsed
+                        ):
+                            self._spawn_70s_done = True
+                            if (
+                                sum(not t.scored for t in self._tracked_trash.values())
+                                <= self._config.game.min_trash_for_70s_refill
+                            ):
+                                self._spawn_bg(
+                                    self._spawn_batch(self._config.game.refill_per_type)
+                                )
+                                await asyncio.sleep(0)
+                        if self.match_state == "running":
+                            await self._drive_ai(now)
             await self._fleet.watchdog_tick()
             await self._arm_bridge.sync_game_phase(self.match_state)
             if now - last_bcast >= bcast_dt:

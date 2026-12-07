@@ -27,6 +27,7 @@ LATCH = Path(__file__).with_name("arena_host.estop")
 class Priority(IntEnum):
     MATCH = -1
     AUDIENCE = 0
+    EVENT = 1
     COMMENTARY = 2
 
 
@@ -301,7 +302,29 @@ class ArenaHost:
             self._input.close()
 
     def react(self, cmd: dict) -> None:
-        event = cmd.get("event")
+        event = str(cmd.get("event", ""))
+        text = str(cmd.get("text", "")).strip()
+        if event in ("cheer", "taunt", "sad"):
+            if not text:
+                return
+            motion = str(cmd.get("motion", "")).strip()
+            fallback = (
+                "shake_head"
+                if event == "taunt"
+                else "droop"
+                if event == "sad"
+                else "cheer_wiggle"
+            )
+            action = motion if motion in _MOTIONS else fallback
+            expression = (
+                "think"
+                if event == "taunt"
+                else "concern"
+                if event == "sad"
+                else "cheer"
+            )
+            self._enqueue(Priority.EVENT, Cue(text, action, expression))
+            return
         if event not in ("welcome", "scored", "penalty", "victory"):
             return
         with self._guard:
@@ -418,8 +441,12 @@ class ArenaHost:
             phase = snapshot.get("match_state") if snapshot else None
             if self._stopped or self._closed.is_set():
                 phase = "idle"
-            self._music.tick(phase, speaking=self._clock is not None,
-                             remaining_s=snapshot.get("remaining_s") if snapshot else None)
+            remaining_s = (
+                None
+                if (snapshot and snapshot.get("continuous_demo"))
+                else (snapshot.get("remaining_s") if snapshot else None)
+            )
+            self._music.tick(phase, speaking=self._clock is not None, remaining_s=remaining_s)
 
     def _voice(self, message) -> None:
         with self._guard:

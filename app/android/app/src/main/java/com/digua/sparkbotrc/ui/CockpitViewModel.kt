@@ -57,6 +57,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     val playerLobby = hubClient.lobby
     val startingMatch = hubClient.starting
     val matchState: StateFlow<String> = hubClient.matchState
+    val continuousDemo: StateFlow<Boolean> = hubClient.continuousDemo
     val matchRemainingS: StateFlow<Float> = hubClient.matchRemainingS
     val leaderboard: StateFlow<List<TankProtocol.LeaderboardEntry>> = hubClient.leaderboard
     val myClientId: String get() = hubClient.clientIdTag
@@ -148,10 +149,8 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         }
 
         viewModelScope.launch {
-            combine(hubConnected, boundCarOnline, boardedCarId, arenaCars, matchState) { connected, online, id, cars, state ->
-                val car = cars[id]
-                connected && online && id != null && TankProtocol.permitsManualDrive(state) &&
-                    car?.online == true && !car.locked && car.penaltyState !in setOf("PENALTY", "ELIMINATED")
+            combine(hubConnected, boardedCarId) { connected, id ->
+                connected && id != null
             }.distinctUntilChanged().collect { allowed ->
                 if (!allowed && settings.value.hubMode) stopPlayerMotion()
             }
@@ -263,9 +262,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     private fun canDrive(): Boolean {
         if (!appResumed) return false
         if (!settings.value.hubMode) return clientConnected.value
-        val car = arenaCars.value[boardedCarId.value] ?: return false
-        return hubConnected.value && boundCarOnline.value && TankProtocol.permitsManualDrive(matchState.value) &&
-            car.online && !car.locked && car.penaltyState !in setOf("PENALTY", "ELIMINATED")
+        return hubConnected.value && boardedCarId.value != null
     }
 
     fun updateHubSettings(hubMode: Boolean, hubHost: String, hubPort: Int, selectedCarId: String) {

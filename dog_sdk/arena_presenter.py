@@ -288,6 +288,8 @@ def status_line(snapshot: dict[str, Any] | None, *, en: bool = False) -> str:
     scores = scores or "没有计分记录"
     if phase == "paused":
         return f"比赛暂停。当前{scores}。"
+    if snapshot.get("continuous_demo"):
+        return f"演示进行中，当前{scores}。{leader_line(snapshot)}"
     return f"还有{left}秒。当前{scores}。{leader_line(snapshot)}"
 
 
@@ -346,7 +348,7 @@ def match_cues(previous: dict | None, current: dict) -> list[Cue]:
     for car in cars:
         if now[car].get("penalty_state") == "ELIMINATED" and before[car].get("penalty_state") != "ELIMINATED":
             cues.append(Cue(f"{_NUMBER[car]}第三次触险，本局出局。", "droop", "concern"))
-    if float(previous.get("remaining_s", 0)) > 15 >= float(current.get("remaining_s", 0)) > 0:
+    if not current.get("continuous_demo") and float(previous.get("remaining_s", 0)) > 15 >= float(current.get("remaining_s", 0)) > 0:
         cues.append(Cue("最后十五秒！" + leader_line(current), "cheer_wiggle", "cheer"))
     elif not cues and int(previous.get("elapsed_s", 0)) // 30 < int(current.get("elapsed_s", 0)) // 30:
         cues.append(Cue(status_line(current), "scan", "think"))

@@ -104,7 +104,11 @@ class FleetManager:
         self._ws_to_car: dict[int, str] = {}
         self._penalty_paused_at: float | None = None
         self._next_boarded_order = 1
-        self._pregame_drive_enabled = False
+        self._demo_mode = bool(config.game.continuous_demo)
+        self._pregame_drive_enabled = self._demo_mode
+        if self._demo_mode:
+            for slot in self._slots.values():
+                slot.locked = False
 
     def get_slot(self, car_id: str) -> CarSlot | None:
         return self._slots.get(car_id)
@@ -125,7 +129,7 @@ class FleetManager:
             slot.penalty_until_ts = 0.0
             slot.danger_enter_ts = None
             slot.speed_cap = 1.0
-            slot.locked = True
+            slot.locked = not self._demo_mode
 
     def set_role(self, car_id: str, role: CarRole) -> bool:
         slot = self._slots.get(car_id)
@@ -258,13 +262,13 @@ class FleetManager:
                 message = "OUT: third strike"
             await self.send_game_event(car_id, "penalty", message=message)
         elif state == "IMMUNE":
-            slot.locked = self._pregame_drive_enabled and not slot.claimed_by
+            slot.locked = (not self._demo_mode) and self._pregame_drive_enabled and not slot.claimed_by
             slot.speed_cap = 1.0
             await self.send_command(car_id, {"type": "speed", "coeff": 1.0})
             await self.send_command(car_id, {"type": "light", "mode": 10})  # 1Hz white flash
             await self.send_emotion(car_id, "embarrassed", status="IMMUNE", message="3s shield: leave danger")
         else:
-            slot.locked = self._pregame_drive_enabled and not slot.claimed_by
+            slot.locked = (not self._demo_mode) and self._pregame_drive_enabled and not slot.claimed_by
             slot.speed_cap = 1.0
             await self.send_command(car_id, {"type": "speed", "coeff": 1.0})
             await self.send_command(car_id, {"type": "light", "mode": 2})  # Normal steady light
@@ -400,7 +404,9 @@ class FleetManager:
                 self._next_boarded_order += 1
             slot.control_epoch += 1
             slot.needs_neutral |= slot.last_motion != (0.0, 0.0)
-        if self._pregame_drive_enabled:
+        if self._demo_mode and self._pregame_drive_enabled:
+            slot.locked = slot.penalty_state in ("PENALTY", "ELIMINATED")
+        elif self._pregame_drive_enabled:
             slot.locked = not (client_name and slot.allows_player and slot.penalty_state not in ("PENALTY", "ELIMINATED"))
 
     async def watchdog_tick(self) -> None:

@@ -51,6 +51,7 @@ class MainActivity : ComponentActivity() {
                 val arenaScores by vm.arenaScores.collectAsStateWithLifecycle()
                 val arenaCars by vm.arenaCars.collectAsStateWithLifecycle()
                 val matchState by vm.matchState.collectAsStateWithLifecycle()
+                val continuousDemo by vm.continuousDemo.collectAsStateWithLifecycle()
                 val playerLobby by vm.playerLobby.collectAsStateWithLifecycle()
                 val startingMatch by vm.startingMatch.collectAsStateWithLifecycle()
                 val matchRemainingS by vm.matchRemainingS.collectAsStateWithLifecycle()
@@ -128,6 +129,7 @@ class MainActivity : ComponentActivity() {
                             boardingCarId = boardingCarId,
                             myClientId = vm.myClientId,
                             matchState = matchState,
+                            continuousDemo = continuousDemo,
                             matchRemainingS = matchRemainingS,
                             arenaCars = arenaCars,
                             onPreviewSelectCar = vm::selectCarId,
@@ -146,6 +148,7 @@ class MainActivity : ComponentActivity() {
                             hubConnected = hubConnected,
                             selectedCarId = activeShipId,
                             matchState = matchState,
+                            continuousDemo = continuousDemo,
                             matchRemainingS = matchRemainingS,
                             leaderboard = leaderboard,
                             arenaScores = arenaScores,

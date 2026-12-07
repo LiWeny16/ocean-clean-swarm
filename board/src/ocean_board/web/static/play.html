@@ -925,10 +925,7 @@
       }
 
       function canDriveNow() {
-        if (!wsConnected || !boundCarId || !arenaState) return false;
-        const c = arenaState.cars?.[boundCarId];
-        if (!c || !c.online || c.locked || c.penalty_state === "PENALTY") return false;
-        return arenaState.match_state === "running" || arenaState.match_state === "idle";
+        return wsConnected && Boolean(boundCarId);
       }
 
       function sendImmediateMove(x, y) {
@@ -1155,9 +1152,11 @@
         const cars = arenaState?.cars || {};
         const onlineCount = ORDER.filter((cid) => cars[cid]?.online).length;
         const phaseMap = {
-          idle: "自由试驾就绪",
+          idle: arenaState?.continuous_demo ? "演示就绪" : "自由试驾就绪",
           preparing: "赛场准备中",
-          running: `竞赛中 · ${Math.ceil(arenaState?.remaining_s || 0)}s`,
+          running: arenaState?.continuous_demo
+            ? "自由演示 · 实时计分"
+            : `竞赛中 · ${Math.ceil(arenaState?.remaining_s || 0)}s`,
           paused: "比赛暂停",
           finished: "比赛结束",
         };
@@ -1180,11 +1179,11 @@
           const joinable = Boolean(c?.joinable);
           const claimed = c?.claimed_by || "";
           const isAi = c?.control_mode === "ai";
-          const isSel = previewCarId === cid && joinable;
+          const isSel = previewCarId === cid;
 
           const card = document.createElement("button");
           card.type = "button";
-          card.className = `ship-card ${joinable ? "selectable" : "dimmed"} ${isSel ? "selected" : ""}`;
+          card.className = `ship-card ${online ? "selectable" : "dimmed"} ${isSel ? "selected" : ""}`;
           card.style.setProperty("--card-accent", meta.accent);
 
           let statusCls = "off", statusText = "离线未连接";
@@ -1245,17 +1244,19 @@
 
         const selCar = cars[previewCarId];
         const selMeta = FLEET_META[previewCarId] || { title: previewCarId };
-        const canBoard = wsConnected && !boardingCarId && Boolean(selCar?.joinable);
+        const canBoard = wsConnected && !boardingCarId && Boolean(previewCarId);
         const btn = $("boardBtn");
         btn.disabled = !canBoard;
         if (boardingCarId) {
           btn.textContent = `正在登船 ${boardingCarId}…`;
         } else if (!wsConnected) {
           btn.textContent = "等待连接 RDK 主控…";
-        } else if (selCar?.joinable) {
+        } else if (selCar?.online) {
           btn.textContent = `确认登船 · 驾驶 ${selCar.display_name || selMeta.title}`;
+        } else if (previewCarId) {
+          btn.textContent = `连接控制 · ${selCar?.display_name || selMeta.title}`;
         } else {
-          btn.textContent = "暂无可认领的在线小船";
+          btn.textContent = "请选择一艘小船";
         }
       }
 
@@ -1299,13 +1300,12 @@
         const modePill = $("modePill");
         const modeText = $("modeText");
         if (!wsConnected) { modePill.className = "pill warn"; modeText.textContent = "主控重连…"; }
-        else if (!c?.online) { modePill.className = "pill err"; modeText.textContent = "小车离线"; }
-        else if (pen === "PENALTY") { modePill.className = "pill err"; modeText.textContent = "罚时锁定"; }
+        else if (!c?.online) { modePill.className = "pill warn"; modeText.textContent = "已连接 · 可控"; }
+        else if (pen === "PENALTY") { modePill.className = "pill warn"; modeText.textContent = "自由控制 · 触险提示"; }
+        else if (pen === "IMMUNE") { modePill.className = "pill warn"; modeText.textContent = `无敌 ${Math.ceil(c?.penalty_remaining_s || 0)}s`; }
+        else if (ms === "running" && arenaState?.continuous_demo) { modePill.className = "pill ok"; modeText.textContent = "演示计分中"; }
         else if (ms === "running") { modePill.className = "pill ok"; modeText.textContent = `竞赛 ${Math.ceil(arenaState?.remaining_s || 0)}s`; }
-        else if (ms === "paused") { modePill.className = "pill warn"; modeText.textContent = "比赛暂停"; }
-        else if (ms === "preparing") { modePill.className = "pill warn"; modeText.textContent = "赛场准备"; }
-        else if (ms === "finished") { modePill.className = "pill"; modeText.textContent = "竞赛结束"; }
-        else { modePill.className = "pill accent"; modeText.textContent = "自由试驾"; }
+        else { modePill.className = "pill accent"; modeText.textContent = "自由控制"; }
 
         const lb = arenaState?.leaderboard || [];
         const myLb = lb.find((r) => r.car_id === boundCarId);
@@ -1322,6 +1322,10 @@
           alertPill.hidden = false;
           alertPill.className = "alert-pill";
           alertPill.textContent = `触碰漩涡/浮标！停机罚时 ${Number(c?.penalty_remaining_s || 3).toFixed(1)}s（底盘红闪 w9）`;
+        } else if (pen === "IMMUNE") {
+          alertPill.hidden = false;
+          alertPill.className = "alert-pill recovery";
+          alertPill.textContent = `无敌保护 ${Number(c?.penalty_remaining_s || 3).toFixed(1)}s · 可全速驶出危险区（底盘白闪 w10）`;
         } else if (pen === "RECOVERY") {
           alertPill.hidden = false;
           alertPill.className = "alert-pill recovery";
@@ -1346,13 +1350,7 @@
             : ms === "running" ? "cool" : "happy");
         $("cockpitFace").innerHTML = renderFaceSvg(expr, meta.accent, 42);
 
-        if (ms === "finished") {
-          const winners = lb.filter((r) => r.rank === 1).map((r) => r.car_id).join("、") || "--";
-          $("finishText").textContent = `比赛结束！冠军：${winners} · 我的名次 ${rankStr || "-"} (${myScore}分)`;
-          $("finishBanner").hidden = false;
-        } else {
-          $("finishBanner").hidden = true;
-        }
+        $("finishBanner").hidden = true;
       }
 
       $("finishClose").onclick = () => ($("finishBanner").hidden = true);

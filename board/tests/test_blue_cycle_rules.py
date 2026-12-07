@@ -24,7 +24,10 @@ class RecordingWs:
 
 @pytest.fixture
 def cfg():
-    return load_config()
+    c = load_config()
+    c.game.continuous_demo = False
+    c.game.manual_trash_setup = False
+    return c
 
 
 @pytest.fixture

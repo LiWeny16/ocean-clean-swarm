@@ -378,8 +378,12 @@
       };
     }
     function renderUI(s) {
-      el("timer").textContent = Number(s.remaining_s).toFixed(1) + " s";
-      el("state").textContent = states[s.match_state] || s.match_state;
+      el("timer").textContent = s.continuous_demo
+        ? "演示 " + Number(s.elapsed_s || 0).toFixed(0) + " s"
+        : Number(s.remaining_s).toFixed(1) + " s";
+      el("state").textContent = (s.continuous_demo && s.match_state === "running")
+        ? "演示中（持续计分）"
+        : (states[s.match_state] || s.match_state);
       el("total").textContent = s.scores.total;
       for (const t of Object.keys(names))
         el(t).textContent = s.recycled_counts[t] || 0;

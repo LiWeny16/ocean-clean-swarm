@@ -285,6 +285,13 @@ class HostControlTests(unittest.TestCase):
             host._hear(query)
             answer, = host._answer(host._jobs.get_nowait()[-1])
             self.assertIn(detail, answer.text)
+        host._observe_match({"match_state": "finished", "leaderboard": [
+            {"car_id": "A3", "rank": 1, "score": 12}, {"car_id": "A2", "rank": 2, "score": 8}]})
+        host._wake.reset()
+        host._hear("地瓜二号现在多少分")
+        self.assertEqual(host._answer(host._jobs.get_nowait()[-1])[0].text, "地瓜2号8分，排名第2。")
+        host._hear("他说明天会下雨")
+        self.assertTrue(host._jobs.empty())
 
     def test_rules_cue_performs_synchronized_head_and_light_choreography(self):
         host = test_host()
@@ -311,13 +318,28 @@ class HostControlTests(unittest.TestCase):
         self.assertTrue(host._present(RULES[3], cancel))
         self.assertIn(call(0.55), host.bridge.host_turn.call_args_list)
         self.assertEqual(host.bridge.host_turn.call_args_list[-1], call(0.0))
-        host._observe_match({"match_state": "finished", "leaderboard": [
-            {"car_id": "A3", "rank": 1, "score": 12}, {"car_id": "A2", "rank": 2, "score": 8}]})
-        host._wake.reset()
-        host._hear("地瓜二号现在多少分")
-        self.assertEqual(host._answer(host._jobs.get_nowait()[-1])[0].text, "地瓜2号8分，排名第2。")
-        host._hear("他说明天会下雨")
-        self.assertTrue(host._jobs.empty())
+
+    def test_car_selection_cheer_react_speaks_and_dances(self):
+        host = test_host()
+        host.react({"event": "cheer", "text": "地瓜1号来啦！加入环保战斗！", "motion": "cheer_wiggle"})
+        priority, _, _, _, _, cue = host._jobs.get_nowait()
+        self.assertEqual(priority, Priority.EVENT)
+        self.assertIn("地瓜1号来啦", cue.text)
+        self.assertEqual(cue.action, "cheer_wiggle")
+        self.assertEqual(cue.expression, "cheer")
+
+    def test_continuous_demo_skips_countdown_cues_and_status_timer(self):
+        snap = {
+            "match_state": "running",
+            "continuous_demo": True,
+            "elapsed_s": 25.0,
+            "remaining_s": 0.0,
+            "cars": {"A1": {"online": True, "score": 4}},
+            "leaderboard": [{"rank": 1, "car_id": "A1", "score": 4}],
+        }
+        self.assertIn("演示进行中", status_line(snap))
+        prev = {**snap, "elapsed_s": 24.0, "remaining_s": 16.0}
+        self.assertEqual(match_cues(prev, snap), [])
 
     def test_phase_voice_requires_a_referee_transition_and_only_announces_it_once(self):
         host = test_host()

@@ -75,6 +75,8 @@ class HubWsClient {
 
     private val _matchState = MutableStateFlow("idle")
     val matchState: StateFlow<String> = _matchState.asStateFlow()
+    private val _continuousDemo = MutableStateFlow(false)
+    val continuousDemo: StateFlow<Boolean> = _continuousDemo.asStateFlow()
     private val _lobby = MutableStateFlow<TankProtocol.PlayerLobby?>(null)
     val lobby = _lobby.asStateFlow()
     private val _starting = MutableStateFlow(false)
@@ -253,6 +255,7 @@ class HubWsClient {
                         is TankProtocol.ArenaState -> synchronized(lock) {
                             if (client !== this) return
                             _matchState.value = msg.matchState
+                            _continuousDemo.value = msg.continuousDemo
                             _lobby.value = msg.lobby
                             if (msg.matchState == "running") clearStartLocked()
                             _matchRemainingS.value = msg.remainingS
@@ -377,7 +380,7 @@ class HubWsClient {
 
     fun sendMove(x: Float, y: Float): Boolean {
         val carId = _confirmedCarId.value ?: return false
-        if (!_boundCarOnline.value || !TankProtocol.permitsManualDrive(_matchState.value)) return false
+        if (!_hubConnected.value) return false
         val sx = ((if (x.isFinite()) x.coerceIn(-1f, 1f) else 0f) * 100f).roundToInt() / 100f
         val sy = ((if (y.isFinite()) y.coerceIn(-1f, 1f) else 0f) * 100f).roundToInt() / 100f
         return sendRaw("""{"type":"move","car_id":"$carId","x":$sx,"y":$sy}""")

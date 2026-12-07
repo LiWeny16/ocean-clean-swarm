@@ -327,7 +327,7 @@ class HubWsServer:
             now = time.monotonic()
             if now - session.last_preview_at < 1.0:
                 return
-            if self._current_match_state() != "idle":
+            if self._current_match_state() != "idle" and not self._config.game.continuous_demo:
                 return
             slot = self._fleet.get_slot(car_id)
             if (
@@ -468,7 +468,7 @@ class HubWsServer:
             return
 
         if msg_type == "move":
-            if self._current_match_state() not in ("idle", "running"):
+            if not self._config.game.continuous_demo and self._current_match_state() not in ("idle", "running"):
                 await self._fleet.send_stop(target_car)
                 return
             await self._fleet.send_move(
@@ -482,7 +482,7 @@ class HubWsServer:
             await self._fleet.send_game_event(target_car, "estop", message="Emergency Stop!")
         elif msg_type == "shake":
             slot = self._fleet.get_slot(target_car)
-            if slot is None or slot.locked or slot.penalty_state != "NORMAL":
+            if slot is None or (not self._config.game.continuous_demo and (slot.locked or slot.penalty_state not in ("NORMAL", "IMMUNE"))):
                 return
             await self._fleet.send_shake(
                 target_car,
@@ -508,7 +508,7 @@ class HubWsServer:
             )
         elif msg_type in ("speed", "light", "dance", "motor_config"):
             slot = self._fleet.get_slot(target_car)
-            if slot and slot.penalty_state == "NORMAL" and not slot.locked:
+            if slot and (self._config.game.continuous_demo or (slot.penalty_state in ("NORMAL", "IMMUNE") and not slot.locked)):
                 forward = dict(raw)
                 forward.pop("car_id", None)
                 await self._fleet.send_command(target_car, forward)

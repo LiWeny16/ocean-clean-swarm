@@ -19,6 +19,7 @@ async def test_s100_camera_recording_penalizes_the_bound_orange_car(tmp_path):
     settings["map_file"] = str(base.parent / settings["map_file"])
     settings["field_survey_file"] = str(base.parent / "surveys/s100-demo-table.json")
     settings["game"]["manual_trash_setup"] = True
+    settings["game"]["continuous_demo"] = False
     config = tmp_path / "field.yaml"
     config.write_text(yaml.safe_dump(settings), encoding="utf8")
     cfg = load_config(config)

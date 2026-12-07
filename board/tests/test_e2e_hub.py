@@ -19,6 +19,8 @@ from ocean_board.web.dashboard import DashboardServer
 async def test_full_hub_ws_roundtrip(monkeypatch) -> None:
     monkeypatch.setenv("OCEAN_ADMIN_PIN", "test-only-pin")
     cfg = load_config()
+    cfg.game.continuous_demo = False
+    cfg.game.manual_trash_setup = False
     cfg.arms.swept_rect = (0.6, 0.3, 1.0, 0.6)
     cfg.arms.safe_drop_points = [
         (0.3, 0.7),

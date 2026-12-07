@@ -14,9 +14,10 @@ fun PlayerCockpitScreen(
     onBack: () -> Unit, onSettings: () -> Unit, onAdmin: () -> Unit,
     arenaMapFrame: StateFlow<ArenaMapFrame?>,
     onEmergencyStop: () -> Unit,
-    lobby: TankProtocol.PlayerLobby?, starting: Boolean, onStart: () -> Unit
+    lobby: TankProtocol.PlayerLobby?, starting: Boolean, onStart: () -> Unit,
+    continuousDemo: Boolean = false
 ) = PlayerControlScreen(
     carId, matchState, remainingS, car, connected, joystick,
     onThrottle, onSteer, onStop, onBack, onSettings, onAdmin, arenaMapFrame, onEmergencyStop,
-    lobby, starting, onStart
+    lobby, starting, onStart, continuousDemo
 )

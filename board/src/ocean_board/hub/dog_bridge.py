@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 
 CAR_SELECTED_LINES: tuple[str, ...] = (
+    "{name}来啦！{name}加入环保战斗，冲冲冲！",
     "{num}号小车{name}被选中啦！期待你的精彩发挥，冲鸭！",
     "哇哦！{name}被船长领走啦，看你的神级走位咯！",
     "收到！{num}号小车{name}闪亮登场，准备大显身手吧！",

@@ -28,11 +28,9 @@ class TankProtocolTest {
 
 
     @Test
-    fun `manual driving is available before and during a match`() {
-        assertTrue(TankProtocol.permitsManualDrive("idle"))
-        assertTrue(TankProtocol.permitsManualDrive("running"))
-        for (state in listOf("preparing", "paused", "finished", "")) {
-            assertFalse(TankProtocol.permitsManualDrive(state))
+    fun `manual driving is available across all match states`() {
+        for (state in listOf("idle", "running", "preparing", "paused", "finished", "")) {
+            assertTrue(TankProtocol.permitsManualDrive(state))
         }
     }
 
