@@ -1,0 +1,11 @@
+[Unit]
+Description=Ocean Clean Swarm Vbot arena host
+
+[Service]
+WorkingDirectory=/userdata/vbot/dog_sdk
+ExecStart=/bin/bash /userdata/vbot/dog_sdk/run_vbot.sh --hub ws://192.168.1.117:8765/ws/dog
+Restart=always
+RestartSec=5s
+
+[Install]
+WantedBy=default.target

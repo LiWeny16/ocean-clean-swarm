@@ -29,7 +29,7 @@ def main() -> None:
 
     for fname in ("model_commentary.py", "arena_presenter.py", "arena_tools.py", "face_roster.py",
                   "arena_host.py", "arena_music.py", "arena_theme.wav", "arena_wake.wav", "local_voice.py", "speaker_direction.py", "vision_follow.py",
-                  "vbot_worker.py", "run_vbot.sh", "README.md"):
+                  "vbot_worker.py", "run_vbot.sh", "ocean-vbot.service", "start_vbot_on_boot.sh", "README.md"):
         src = sdk_dir / fname
         if src.exists():
             dst = f"{args.remote_dir}/{fname}"
