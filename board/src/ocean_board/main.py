@@ -44,7 +44,12 @@ async def run_controller(config_path: str | None, camera_override: str | None) -
         vision_provider=engine.vision_snapshot,
         frame_provider=engine.latest_frame_jpeg,
     )
-    dashboard = DashboardServer(cfg, engine.build_arena_state, monitor_service=monitor_service)
+    dashboard = DashboardServer(
+        cfg,
+        engine.build_arena_state,
+        monitor_service=monitor_service,
+        recording_engine=engine,
+    )
 
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()

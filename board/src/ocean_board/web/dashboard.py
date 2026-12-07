@@ -79,12 +79,14 @@ class DashboardServer:
         state_provider: Callable[[str | None], dict[str, Any]],
         *,
         monitor_service: MonitorService | None = None,
+        recording_engine: Any = None,
         default_page: str = "dashboard",
         listen_port: int | None = None,
     ) -> None:
         self._config = config
         self._state_provider = state_provider
         self._monitor = monitor_service or MonitorService(config, state_provider)
+        self._recording_engine = recording_engine
         self._default_page = default_page
         self._listen_port = listen_port or config.network.web_port
         self._server: asyncio.AbstractServer | None = None
@@ -292,6 +294,40 @@ class DashboardServer:
                 body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
                 await self._send_response(writer, body, "application/json; charset=utf-8")
                 return
+
+            if path.startswith("/api/record/"):
+                if self._recording_engine is None:
+                    err = json.dumps({"ok": False, "error": "recording unavailable"}, ensure_ascii=False).encode("utf-8")
+                    await self._send_response(writer, err, "application/json; charset=utf-8", status="503 Service Unavailable")
+                    return
+                if path == "/api/record/start":
+                    res = self._recording_engine.start_recording()
+                    body = json.dumps({"ok": True, **res}, ensure_ascii=False).encode("utf-8")
+                    await self._send_response(writer, body, "application/json; charset=utf-8")
+                    return
+                if path == "/api/record/stop":
+                    res = self._recording_engine.stop_recording()
+                    body = json.dumps({"ok": True, **res}, ensure_ascii=False).encode("utf-8")
+                    await self._send_response(writer, body, "application/json; charset=utf-8")
+                    return
+                if path == "/api/record/status":
+                    res = self._recording_engine.recording_status()
+                    body = json.dumps({"ok": True, **res}, ensure_ascii=False).encode("utf-8")
+                    await self._send_response(writer, body, "application/json; charset=utf-8")
+                    return
+                if path == "/api/record/latest":
+                    raw_bytes, fname = self._recording_engine.read_latest_recording()
+                    if raw_bytes is None:
+                        err = json.dumps({"ok": False, "error": "暂无录制文件"}, ensure_ascii=False).encode("utf-8")
+                        await self._send_response(writer, err, "application/json; charset=utf-8", status="404 Not Found")
+                    else:
+                        await self._send_response(
+                            writer,
+                            raw_bytes,
+                            "application/x-ndjson; charset=utf-8",
+                            extra_headers=f'Content-Disposition: attachment; filename="{fname}"\r\n',
+                        )
+                    return
 
             if path.startswith("/api/state"):
                 body = json.dumps(

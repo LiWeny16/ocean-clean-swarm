@@ -210,8 +210,15 @@
       <div class="stats">
         <div><b id="total">0</b>共同清理积分</div>
         <div><b id="foam">0</b>泡沫 · A 区 +2</div>
-        <div><b id="bottle_cap">0</b>瓶盖 · B 区 +4</div>
-        <div><b id="fishing_net">0</b>鱼网 · C 区 +6</div>
+        <div><b id="bottle_cap">0</b>瓶盖 · C 区 +4</div>
+        <div><b id="fishing_net">0</b>鱼网 · B 区 +6</div>
+      </div>
+      <div class="actions" style="align-items:center;justify-content:space-between;background:#f2fbfe;border:1px solid #b2d9e5;border-radius:14px;padding:10px 14px;margin-top:14px;">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <button id="recToggleBtn" class="primary" type="button">🔴 开始录制测试数据</button>
+          <a id="recDownloadLink" href="/api/record/latest" hidden style="padding:8px 12px;border:1px solid #087eb2;border-radius:10px;text-decoration:none;font-weight:bold;">⬇ 下载最近录制 (.jsonl)</a>
+        </div>
+        <span id="recStatus" style="font-size:14px;font-weight:600;color:#12394e;">未录制</span>
       </div>
       <p id="notice"></p>
       <p id="result"></p>
@@ -428,7 +435,52 @@
             Object.values(s.recycled_counts).reduce((a, b) => a + b, 0) +
             " 件海洋垃圾"
           : "";
+      if (s.recording) renderRecording(s.recording);
     }
+    let recActive = false;
+    function renderRecording(rec) {
+      recActive = Boolean(rec?.active);
+      const btn = el("recToggleBtn");
+      const status = el("recStatus");
+      const dl = el("recDownloadLink");
+      if (!btn || !status) return;
+      if (recActive) {
+        btn.textContent = "⏹ 停止录制并保存";
+        btn.className = "danger";
+        status.textContent = `🔴 录制中 · ${Number(rec.duration_s || 0).toFixed(1)}s · ${rec.frames || 0} 帧`;
+        status.style.color = "#ba3047";
+      } else {
+        btn.textContent = "🔴 开始录制测试数据";
+        btn.className = "primary";
+        if (rec?.last_file) {
+          status.textContent = `✅ 已保存 ${rec.last_file} (${rec.frames || 0} 帧)`;
+          status.style.color = "#087e74";
+        } else {
+          status.textContent = "未录制";
+          status.style.color = "#12394e";
+        }
+      }
+      if (dl) dl.hidden = !rec?.last_file;
+    }
+    el("recToggleBtn").onclick = async () => {
+      const btn = el("recToggleBtn");
+      btn.disabled = true;
+      try {
+        const endpoint = recActive ? "/api/record/stop" : "/api/record/start";
+        const res = await fetch(endpoint, { method: "POST" });
+        const data = await res.json();
+        if (data?.ok) renderRecording(data);
+        else el("notice").textContent = data?.error || "录制操作失败";
+      } catch (err) {
+        el("notice").textContent = "录制请求失败: " + err;
+      } finally {
+        btn.disabled = false;
+      }
+    };
+    fetch("/api/record/status")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d?.ok) renderRecording(d); })
+      .catch(() => {});
     function drawArena(s) {
       const canvas = el("arena"),
         ctx = canvas.getContext("2d"),

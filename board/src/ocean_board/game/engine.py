@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import math
 import random
 import threading
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from ocean_board.config import AppConfig, CarRole, PatrolConfig
@@ -102,6 +105,16 @@ class GameEngine:
         self._camera_lock = threading.Lock()
         self._camera_enabled = True
         self._camera_error = ""
+        self._recording_dir = Path(__file__).resolve().parents[3] / "output" / "recordings"
+        self._recording_active = False
+        self._recording_id = ""
+        self._recording_path: Path | None = None
+        self._recording_file: Any = None
+        self._recording_frames = 0
+        self._recording_started_ts = 0.0
+        self._recording_last_snap_ts = 0.0
+        self._recording_snap_count = 0
+        self._last_recorded_file = ""
 
     def vision_snapshot(self) -> dict[str, Any]:
         now = time.monotonic()
@@ -126,6 +139,212 @@ class GameEngine:
             "trash_count": len(self._latest_trash),
             "visible_cars": visible_cars,
         }
+
+    def recording_status(self) -> dict[str, Any]:
+        duration = (
+            round(max(0.0, time.monotonic() - self._recording_started_ts), 1)
+            if self._recording_active
+            else 0.0
+        )
+        return {
+            "active": self._recording_active,
+            "id": self._recording_id,
+            "frames": self._recording_frames,
+            "duration_s": duration,
+            "last_file": self._last_recorded_file,
+        }
+
+    def _save_recording_snapshot(self, suffix: str) -> None:
+        if not self._recording_id or self._latest_frame_bgr is None:
+            return
+        try:
+            import cv2
+
+            ok, buf = cv2.imencode(".jpg", self._latest_frame_bgr, [cv2.IMWRITE_JPEG_QUALITY, 80])
+            if ok:
+                snap_path = self._recording_dir / f"{self._recording_id}-{suffix}.jpg"
+                snap_path.write_bytes(buf.tobytes())
+        except Exception as exc:
+            logger.debug("Snapshot save failed: %s", exc)
+
+    def start_recording(self) -> dict[str, Any]:
+        if self._recording_active:
+            return self.recording_status()
+        self._recording_dir.mkdir(parents=True, exist_ok=True)
+        rec_id = f"rec-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+        path = self._recording_dir / f"{rec_id}.jsonl"
+        f = path.open("w", encoding="utf-8")
+        meta = {
+            "type": "meta",
+            "id": rec_id,
+            "ts": round(time.time(), 3),
+            "continuous_demo": self._demo_mode,
+            "zones": {
+                name: {
+                    "label": z.label,
+                    "trash_type": z.trash_type,
+                    "score": z.score,
+                    "rect": z.rect,
+                }
+                for name, z in self._config.arena.zones.items()
+            },
+            "game": {
+                "score_settle_s": self._config.game.score_settle_s,
+                "move_jitter_m": self._config.game.move_jitter_m,
+                "min_push_distance_m": self._config.game.min_push_distance_m,
+                "require_full_containment": self._config.game.require_full_containment,
+                "require_origin_outside_zone": self._config.game.require_origin_outside_zone,
+            },
+        }
+        f.write(json.dumps(meta, ensure_ascii=False) + "\n")
+        f.flush()
+        self._recording_active = True
+        self._recording_id = rec_id
+        self._recording_path = path
+        self._recording_file = f
+        self._recording_frames = 0
+        self._recording_started_ts = time.monotonic()
+        self._recording_last_snap_ts = 0.0
+        self._recording_snap_count = 0
+        self._save_recording_snapshot("start")
+        logger.info("Started telemetry recording %s -> %s", rec_id, path)
+        return self.recording_status()
+
+    def stop_recording(self) -> dict[str, Any]:
+        if not self._recording_active:
+            return self.recording_status()
+        self._recording_active = False
+        duration = round(max(0.0, time.monotonic() - self._recording_started_ts), 1)
+        if self._recording_file is not None:
+            try:
+                self._recording_file.flush()
+                self._recording_file.close()
+            except Exception:
+                pass
+            self._recording_file = None
+        self._save_recording_snapshot("end")
+        if self._recording_path is not None and self._recording_path.exists():
+            self._last_recorded_file = self._recording_path.name
+            latest = self._recording_dir / "latest.jsonl"
+            try:
+                latest.write_bytes(self._recording_path.read_bytes())
+            except Exception:
+                pass
+        logger.info(
+            "Stopped telemetry recording %s (%d frames, %.1fs)",
+            self._recording_id,
+            self._recording_frames,
+            duration,
+        )
+        return {
+            "active": False,
+            "id": self._recording_id,
+            "frames": self._recording_frames,
+            "duration_s": duration,
+            "last_file": self._last_recorded_file,
+        }
+
+    def read_latest_recording(self) -> tuple[bytes | None, str]:
+        target = None
+        if self._last_recorded_file:
+            candidate = self._recording_dir / self._last_recorded_file
+            if candidate.exists():
+                target = candidate
+        if target is None and (self._recording_dir / "latest.jsonl").exists():
+            target = self._recording_dir / "latest.jsonl"
+        if target is None and self._recording_dir.exists():
+            files = sorted(
+                (p for p in self._recording_dir.glob("rec-*.jsonl")),
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            )
+            if files:
+                target = files[0]
+        if target is None:
+            return None, ""
+        return target.read_bytes(), target.name
+
+    def _record_tick(self, now: float) -> None:
+        if not self._recording_active or self._recording_file is None:
+            return
+        if self._recording_frames >= 5000:
+            self.stop_recording()
+            return
+        slots = self._fleet.all_slots()
+        cars_data = {
+            cid: {
+                "online": s.online,
+                "claimed_by": s.claimed_by,
+                "score": s.score,
+                "penalty_state": s.penalty_state,
+                "last_motion": [round(s.last_motion[0], 3), round(s.last_motion[1], 3)],
+                "pose": {
+                    "x": round(s.pose.x, 4),
+                    "y": round(s.pose.y, 4),
+                    "yaw_deg": round(s.pose.yaw_deg, 2),
+                    "visible": s.pose.visible,
+                },
+            }
+            for cid, s in slots.items()
+        }
+        raw_dets = [
+            {
+                "type": d.trash_type,
+                "x": round(d.x, 4),
+                "y": round(d.y, 4),
+                "area_px": round(d.area_px, 1),
+                "zone": d.zone,
+                "center_zone": self._detector.locate_zone(d.x, d.y),
+                "pts": d.potential_points,
+            }
+            for d in self._latest_trash
+        ]
+        tracked = [
+            {
+                "uid": tr.uid,
+                "type": tr.trash_type,
+                "x": round(tr.x, 4),
+                "y": round(tr.y, 4),
+                "zone": tr.zone,
+                "scored": tr.scored,
+                "last_pusher": tr.last_pusher,
+                "push_dist": {k: round(v, 4) for k, v in tr.push_distance_by_car.items()},
+                "entered_from_outside": tr.entered_from_outside,
+                "pre_existing_in_zone": tr.pre_existing_in_zone,
+                "settled_for_s": round(now - tr.settled_since, 3) if tr.settled_since is not None else None,
+                "nearby": sorted(tr.nearby),
+                "car_dists": {
+                    cid: round(self._body_distance(s.pose, tr), 4)
+                    for cid, s in slots.items()
+                    if s.pose.visible
+                },
+            }
+            for tr in self._tracked_trash.values()
+            if tr.last_seen_ts == getattr(self, "_last_trash_ts", None) or not tr.scored
+        ]
+        record = {
+            "type": "frame",
+            "frame": self._recording_frames,
+            "t": round(time.time(), 3),
+            "elapsed_s": round(self.match_elapsed_s, 3),
+            "match_state": self.match_state,
+            "scores": dict(self.scores),
+            "cars": cars_data,
+            "raw_detections": raw_dets,
+            "tracked_trash": tracked,
+        }
+        try:
+            self._recording_file.write(json.dumps(record, ensure_ascii=False) + "\n")
+            self._recording_frames += 1
+            if self._recording_frames % 15 == 0:
+                self._recording_file.flush()
+            if now - self._recording_last_snap_ts >= 3.0 and self._recording_snap_count < 20:
+                self._recording_snap_count += 1
+                self._recording_last_snap_ts = now
+                self._save_recording_snapshot(f"t{self._recording_snap_count:02d}")
+        except Exception as exc:
+            logger.warning("Recording write failed: %s", exc)
+            self.stop_recording()
 
     def _read_camera_frame(self) -> Any:
         with self._camera_lock:
@@ -550,6 +769,7 @@ class GameEngine:
             "arm_busy": self.arm_busy,
             "last_error": self.last_error,
             "trash_count": len(self._latest_trash),
+            "recording": self.recording_status(),
             "trash_items": [
                 {
                     "uid": t.uid,
@@ -1009,6 +1229,7 @@ class GameEngine:
                             await self._drive_ai(now)
             await self._fleet.watchdog_tick()
             await self._arm_bridge.sync_game_phase(self.match_state)
+            self._record_tick(now)
             if now - last_bcast >= bcast_dt:
                 await hub.broadcast_app_state()
                 last_bcast = now
