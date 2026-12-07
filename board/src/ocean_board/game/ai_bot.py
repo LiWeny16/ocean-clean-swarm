@@ -436,6 +436,26 @@ class AIBotController:
             return 0.0, 0.0
         selected = self._select_target(role, pose, trash_items, remaining_s, occupied)
         if selected is None:
+            start_cell = self._planner._to_cell(pose.x, pose.y)
+            if not self._planner._free(start_cell, occupied) and all(
+                math.hypot(pose.x - ox, pose.y - oy) > 2 * self._planner.margin
+                for ox, oy in occupied
+            ):
+                # Recover smoothly when a vehicle grazes a static boundary/island margin.
+                seen_cells = {start_cell}
+                q = deque([start_cell])
+                while q and len(seen_cells) < 500:
+                    r, c = q.popleft()
+                    for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                        nxt = (r + dr, c + dc)
+                        if nxt in seen_cells:
+                            continue
+                        if not (0 <= nxt[0] < self._planner.rows and 0 <= nxt[1] < self._planner.cols):
+                            continue
+                        if self._planner._free(nxt, occupied):
+                            return steer_fn(pose, *self._planner._to_world(*nxt), speed=0.45)
+                        seen_cells.add(nxt)
+                        q.append(nxt)
             if patrol is not None:
                 return patrol.motion(pose, occupied)
             return 0.0, 0.0

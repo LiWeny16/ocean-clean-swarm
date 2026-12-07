@@ -340,6 +340,7 @@ class HostControlTests(unittest.TestCase):
         self.assertIn("演示进行中", status_line(snap))
         prev = {**snap, "elapsed_s": 24.0, "remaining_s": 16.0}
         self.assertEqual(match_cues(prev, snap), [])
+        self.assertEqual(match_cues({**snap, "elapsed_s": 29.0}, {**snap, "elapsed_s": 30.0}), [])
 
     def test_phase_voice_requires_a_referee_transition_and_only_announces_it_once(self):
         host = test_host()

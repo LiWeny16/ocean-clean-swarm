@@ -301,4 +301,10 @@ def load_config(path: str | Path | None = None) -> AppConfig:
                 (x1, y1),
                 (x0, y1),
             ]
+        for name, ttype in (survey.get("zone_types") or {}).items():
+            zone = raw.get("arena", {}).get("zones", {}).get(name)
+            if zone is not None:
+                zone["trash_type"] = ttype
+                if ttype in raw.get("trash_types", {}):
+                    zone["score"] = raw["trash_types"][ttype]["points"]
     return AppConfig.model_validate(raw)

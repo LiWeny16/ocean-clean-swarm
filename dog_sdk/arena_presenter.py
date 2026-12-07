@@ -350,6 +350,6 @@ def match_cues(previous: dict | None, current: dict) -> list[Cue]:
             cues.append(Cue(f"{_NUMBER[car]}第三次触险，本局出局。", "droop", "concern"))
     if not current.get("continuous_demo") and float(previous.get("remaining_s", 0)) > 15 >= float(current.get("remaining_s", 0)) > 0:
         cues.append(Cue("最后十五秒！" + leader_line(current), "cheer_wiggle", "cheer"))
-    elif not cues and int(previous.get("elapsed_s", 0)) // 30 < int(current.get("elapsed_s", 0)) // 30:
+    elif not current.get("continuous_demo") and not cues and int(previous.get("elapsed_s", 0)) // 30 < int(current.get("elapsed_s", 0)) // 30:
         cues.append(Cue(status_line(current), "scan", "think"))
     return cues

@@ -662,7 +662,11 @@ class GameEngine:
         for det in self._latest_trash:
             if any(s.pose.visible and self._body_distance(s.pose, det) < -0.006 for s in slots.values()):
                 continue
-            det_zone = self._detector.locate_footprint_zone(det.footprint, det.x, det.y)
+            det_zone = (
+                self._detector.locate_zone(det.x, det.y)
+                if self._demo_mode
+                else self._detector.locate_footprint_zone(det.footprint, det.x, det.y)
+            )
             uid = self._match_tracked_trash(det, det_zone, unmatched)
             if uid is not None:
                 unmatched.remove(uid)
@@ -711,15 +715,18 @@ class GameEngine:
             # A hidden vehicle last seen beside THIS prop makes detachment uncertain.
             tr.nearby.difference_update(observed)
             tr.nearby.update(cid for cid, d in observed.items() if d <= 0.06)
-            contacts = [cid for cid, d in observed.items() if d <= 0.025]
+            push_radius = 0.055 if self._demo_mode else 0.025
+            detach_radius = 0.035 if self._demo_mode else 0.025
+            pushers = [cid for cid, d in observed.items() if d <= push_radius]
+            contacts = [cid for cid, d in observed.items() if d <= detach_radius]
             step_dist = moved_step.get(uid, 0.0)
             if contacts or step_dist > 0.0:
                 tr.settled_since = None
-            if len(contacts) > 1:
+            if len(pushers) > 1:
                 tr.last_pusher = ""  # ambiguous until a later unambiguous moving push
                 tr.push_distance_by_car.clear()
-            elif step_dist > 0.0 and len(contacts) == 1:
-                cid = contacts[0]
+            elif step_dist > 0.0 and len(pushers) == 1:
+                cid = pushers[0]
                 if slots[cid].penalty_state in ("NORMAL", "IMMUNE"):
                     pushed = tr.push_distance_by_car.get(cid, 0.0) + step_dist
                     tr.push_distance_by_car[cid] = pushed
@@ -728,7 +735,7 @@ class GameEngine:
                 else:
                     tr.last_pusher = ""
                     tr.push_distance_by_car.pop(cid, None)
-            elif step_dist > 0.0 and not contacts:
+            elif step_dist > 0.0 and not pushers:
                 # External motion cannot acquire a new owner; previous valid pushing identity remains.
                 pass
 
@@ -747,7 +754,7 @@ class GameEngine:
                 or owner.penalty_state not in ("NORMAL", "IMMUNE")
                 or not owner.pose.visible
                 or any(cid not in observed for cid in tr.nearby)
-                or any(s.online and not s.pose.visible for s in slots.values())
+                or (not self._demo_mode and any(s.online and not s.pose.visible for s in slots.values()))
             ):
                 tr.settled_since = None
                 continue

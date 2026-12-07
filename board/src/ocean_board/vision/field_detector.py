@@ -288,7 +288,7 @@ class FieldDetector:
 
         # 2. Bright white foam blocks vs white+green-logo bottle caps.
         white_raw = cv2.inRange(hsv, np.array([0, 0, 190], np.uint8), np.array([179, 85, 255], np.uint8))
-        cap_green_raw = cv2.inRange(hsv, np.array([36, 45, 80], np.uint8), np.array([95, 255, 255], np.uint8))
+        cap_green_raw = cv2.inRange(hsv, np.array([36, 40, 65], np.uint8), np.array([88, 255, 255], np.uint8))
         cap_green = cv2.bitwise_and(cap_green_raw, cv2.bitwise_not(yg_claimed))
 
         merged = cv2.bitwise_and(cv2.bitwise_or(white_raw, cap_green), valid_mask)
@@ -303,7 +303,7 @@ class FieldDetector:
             if hull_area <= 1e-5:
                 continue
             solidity = area / hull_area
-            if solidity < 0.75:
+            if solidity < 0.65:
                 continue
             x, y, w, h = cv2.boundingRect(cnt)
             roi_mask = np.zeros((h, w), dtype=np.uint8)
@@ -313,9 +313,11 @@ class FieldDetector:
             w_px = int(np.sum(roi_nonzero & (white_raw[y : y + h, x : x + w] > 0)))
             g_ratio = g_px / area
             w_ratio = w_px / area
-            if g_px >= 10 and 0.008 <= g_ratio <= 0.40 and w_ratio >= 0.38 and area <= 1450:
+            if g_px >= 5 and 0.005 <= g_ratio <= 0.40 and w_ratio >= 0.38 and area <= 1450:
                 kind = "bottle_cap"
-            elif area >= 480 and solidity >= 0.80 and w_ratio >= 0.65 and g_px < 10:
+            elif 180 <= area < 460 and solidity >= 0.74 and w_ratio >= 0.60 and g_px < 5:
+                kind = "bottle_cap"
+            elif area >= 480 and solidity >= 0.65 and w_ratio >= 0.65 and g_px < 10:
                 kind = "foam"
             else:
                 continue
