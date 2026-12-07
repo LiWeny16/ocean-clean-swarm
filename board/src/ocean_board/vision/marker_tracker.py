@@ -118,8 +118,7 @@ class MarkerTracker:
             if quad is None:
                 continue
             center = quad.mean(axis=0)
-            expanded = center + (quad - center) * 2.4
-            polys.append(expanded.astype(np.int32))
+            polys.append((center + (quad - center) * 2.4).astype(np.int32))
 
         # Mask visible car roof markers and projected car bodies
         car_half = self._config.penalty.car_size_m / 2 + 0.008

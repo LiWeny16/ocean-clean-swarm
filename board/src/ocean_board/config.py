@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, field_validator
 
 CarRole = Literal["player", "ai_safe", "ai_risky"]
 TrashType = Literal["foam", "bottle_cap", "fishing_net"]
@@ -39,10 +39,23 @@ class CameraConfig(BaseModel):
     aruco_dict: str = "DICT_4X4_50"
     marker_size_m: float = 0.02
     calibration_max_age_s: float = Field(default=3.0, gt=0)
-    corner_marker_rect_m: tuple[float, float, float, float] | None = None
-    roof_scale: float = Field(default=1.0, gt=0)
-    roof_offset_m: tuple[float, float] = (0.0, 0.0)
+    corner_marker_rect_m: tuple[FiniteFloat, FiniteFloat, FiniteFloat, FiniteFloat] | None = None
+    # Parallel tag and floor planes yield a uniform scale and translation after
+    # the floor homography. Floor-level props and the corner tags use no correction.
+    roof_scale: float = Field(default=1.0, gt=0, le=1)
+    roof_offset_m: tuple[FiniteFloat, FiniteFloat] = (0.0, 0.0)
     detector_profile: Literal["auto", "fiducial", "real"] = "auto"
+
+    @field_validator("corner_marker_rect_m")
+    @classmethod
+    def _validate_corner_marker_rect(
+        cls, rect: tuple[float, float, float, float] | None
+    ) -> tuple[float, float, float, float] | None:
+        if rect is not None:
+            left, bottom, right, top = rect
+            if left >= right or bottom >= top:
+                raise ValueError("corner marker rectangle must have positive width and height")
+        return rect
 
 
 class IslandConfig(BaseModel):
@@ -57,6 +70,8 @@ class WhirlpoolConfig(BaseModel):
     cy: float = 0.45
     rx: float = 0.16
     ry: float = 0.07
+    lower_ry: float | None = Field(default=None, gt=0)
+    lower_edge_reference_m: tuple[FiniteFloat, FiniteFloat] | None = None
 
 
 class ZoneConfig(BaseModel):
@@ -85,10 +100,17 @@ class ArenaConfig(BaseModel):
     whirlpool: WhirlpoolConfig = Field(default_factory=WhirlpoolConfig)
     arm_zone_rect: tuple[float, float, float, float] = (0.815, 0.365, 0.985, 0.535)
     zones: dict[str, ZoneConfig] = Field(default_factory=dict)
+    drive_rect_m: tuple[FiniteFloat, FiniteFloat, FiniteFloat, FiniteFloat] | None = None
 
 
 class TrashTypeConfig(BaseModel):
     points: int = Field(gt=0)
+
+
+class PatrolConfig(BaseModel):
+    roof_yaw_offset_deg: FiniteFloat = 0.0
+    turn_sign: Literal[-1, 1] = -1
+    throttle: float = Field(default=0.38, gt=0, le=1)
 
 
 class CarDefinition(BaseModel):
@@ -97,6 +119,7 @@ class CarDefinition(BaseModel):
     mac: str = ""
     display_name: str = ""
     spawn: tuple[float, float] = (0.1, 0.69)
+    patrol: PatrolConfig | None = None
 
 
 def default_car_display_name(car_id: str) -> str:
@@ -127,8 +150,7 @@ class PenaltyConfig(BaseModel):
     area_threshold: float = 0.30
     debounce_s: float = 0.20
     penalty_duration_s: float = 3.0
-    recovery_speed_cap: float = 0.50
-    exit_confirm_s: float = 0.50
+    immunity_s: float = Field(default=3.0, gt=0)
 
 
 class GameConfig(BaseModel):
@@ -244,8 +266,7 @@ def apply_print_map(raw: dict, source: dict) -> dict:
         area_threshold=rules["overlap_threshold"],
         debounce_s=rules["debounce_seconds"],
         penalty_duration_s=rules["penalty_seconds"],
-        recovery_speed_cap=rules["recovery_speed_ratio"],
-        exit_confirm_s=rules["recovery_confirm_seconds"],
+        immunity_s=rules.get("immunity_seconds", 3.0),
     )
     raw.setdefault("game", {})["score_settle_s"] = source["scoring_rules"][
         "settle_seconds"

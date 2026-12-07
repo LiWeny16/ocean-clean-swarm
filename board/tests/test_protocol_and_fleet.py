@@ -4,8 +4,10 @@ import asyncio
 import json
 
 import pytest
+from pydantic import ValidationError
 
-from ocean_board.config import load_config
+from ocean_board.config import CameraConfig, load_config
+from ocean_board.game.engine import GameEngine
 from ocean_board.hub.arm_bridge import ArmBridge
 from ocean_board.hub.fleet_manager import FleetManager
 from ocean_board.hub.ws_server import AppClientSession, HubWsServer
@@ -158,6 +160,76 @@ async def test_concurrent_app_switches_cannot_claim_the_same_car(monkeypatch) ->
     assert second.bound_car_id == "A2"
 
 
+async def test_mobile_estop_latches_dog_and_requires_confirmed_admin_resume() -> None:
+    cfg = load_config()
+    fleet = FleetManager(cfg)
+    hub = HubWsServer(cfg, fleet, ArmBridge(cfg))
+    dog = DummyWs()
+    await hub._dog_bridge.handle_message(dog, {"type": "dog_register", "host_control": True})
+    assert json.loads(dog.sent[-1]) == {"type": "dog_control", "action": "sync"}
+
+    lobby = AppClientSession(ws=DummyWs())
+    await hub._handle_app_message(lobby, {"type": "estop"})
+    assert json.loads(dog.sent[-1]) == {"type": "dog_control", "action": "stop"}
+    assert hub._dog_bridge.snapshot()["stopped"]
+    assert not await hub._dog_bridge.react("cheer")
+    await hub._handle_app_message(lobby, {"type": "dog_resume"})
+    assert json.loads(lobby.ws.sent[-1])["code"] == "admin_required"
+
+    reconnected = DummyWs()
+    hub._dog_bridge.on_disconnected(dog)
+    await hub._dog_bridge.handle_message(reconnected, {"type": "dog_register", "host_control": True})
+    assert json.loads(reconnected.sent[-1]) == {"type": "dog_control", "action": "stop"}
+    admin = AppClientSession(ws=DummyWs(), is_admin=True)
+    resuming = asyncio.create_task(hub._handle_app_message(admin, {"type": "dog_resume"}))
+    await asyncio.wait_for(_wait_for_message(reconnected, "resume"), timeout=1)
+    await hub._dog_bridge.handle_message(reconnected, {"type": "dog_control_ack", "action": "resume", "stopped": False})
+    await asyncio.wait_for(resuming, timeout=1)
+    assert json.loads(admin.ws.sent[-1])["ok"] is True
+
+    car = DummyWs()
+    await fleet.on_car_telemetry(car, {"type": "telemetry", "car_id": "A2"})
+    await hub._handle_app_message(lobby, {"type": "bind_car", "car_id": "A2", "client_name": "phone"})
+    await hub._handle_app_message(lobby, {"type": "estop", "car_id": "A2"})
+    assert {"type": "move", "x": 0.0, "y": 0.0} in map(json.loads, car.sent)
+    assert json.loads(reconnected.sent[-1]) == {"type": "dog_control", "action": "stop"}
+    await asyncio.gather(*hub._command_tasks)
+
+
+async def test_pregame_estop_keeps_rebound_car_locked_until_reset() -> None:
+    cfg = load_config()
+    fleet = FleetManager(cfg)
+    arms = ArmBridge(cfg)
+    engine = GameEngine(cfg, MockArenaBackend(cfg.camera), fleet, arms)
+    hub = HubWsServer(cfg, fleet, arms, state_provider=engine.build_arena_state)
+    vehicle = DummyWs()
+    await fleet.on_car_telemetry(vehicle, {"type": "telemetry", "car_id": "A2"})
+    phone = AppClientSession(ws=DummyWs())
+    claim = {"type": "bind_car", "car_id": "A2", "client_name": "captain"}
+    move = {"type": "move", "car_id": "A2", "x": 0.1, "y": 0.4}
+    await hub._handle_app_message(phone, claim)
+    await hub._handle_app_message(phone, move)
+    assert json.loads(vehicle.sent[-1]) == {"type": "move", "x": 0.1, "y": 0.4}
+    assert not fleet.get_slot("A2").locked
+
+    await engine.handle_match_command({"type": "estop_all"})
+    await hub._handle_app_message(phone, {"type": "unbind_car"})
+    await hub._handle_app_message(phone, claim)
+    await hub._handle_app_message(phone, move)
+    assert json.loads(vehicle.sent[-1]) == {"type": "move", "x": 0.0, "y": 0.0}
+    assert fleet.get_slot("A2").locked
+
+    await engine.reset_match()
+    await hub._handle_app_message(phone, move)
+    assert json.loads(vehicle.sent[-1]) == {"type": "move", "x": 0.1, "y": 0.4}
+    await asyncio.gather(*hub._command_tasks)
+
+
+async def _wait_for_message(ws: DummyWs, action: str) -> None:
+    while not any(json.loads(message).get("action") == action for message in ws.sent):
+        await asyncio.sleep(0)
+
+
 def test_corner_calibration_is_required_and_expires(monkeypatch) -> None:
     from ocean_board.vision import marker_tracker
 
@@ -179,6 +251,31 @@ def test_corner_calibration_is_required_and_expires(monkeypatch) -> None:
     now[0] += cfg.camera.calibration_max_age_s
     assert not any(p.visible for p in tracker.track(missing_corner).values())
     assert tracker.track(full_frame)["A1"].visible
+
+
+def test_corner_calibration_uses_measured_marker_centers() -> None:
+    cfg = load_config()
+    frame = MockArenaBackend(cfg.camera).read().color_bgr
+    default_pose = MarkerTracker(cfg).track(frame)["A1"]
+    bounds = (0.18, 0.11, 1.37, 0.81)
+    cfg.camera = CameraConfig.model_validate(
+        {**cfg.camera.model_dump(), "corner_marker_rect_m": bounds}
+    )
+    measured_pose = MarkerTracker(cfg).track(frame)["A1"]
+    left, bottom, right, top = bounds
+
+    assert default_pose.visible and measured_pose.visible
+    assert measured_pose.x == pytest.approx(
+        left + default_pose.x * (right - left) / cfg.arena.width_m, abs=0.002
+    )
+    assert measured_pose.y == pytest.approx(
+        bottom + default_pose.y * (top - bottom) / cfg.arena.height_m, abs=0.002
+    )
+
+
+def test_camera_rejects_inverted_corner_marker_rectangle() -> None:
+    with pytest.raises(ValidationError, match="positive width and height"):
+        CameraConfig(corner_marker_rect_m=(0.5, 0.0, 0.4, 0.8))
 
 
 async def test_ai_stops_when_car_pose_is_lost() -> None:

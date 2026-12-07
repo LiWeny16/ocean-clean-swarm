@@ -11,6 +11,39 @@ import org.junit.Test
 class TankProtocolTest {
 
     @Test
+    fun `lobby follows the server captain and recognizes a rejected start`() {
+        val state = TankProtocol.decodeInbound(
+            """{"type":"arena_state","lobby":{"boarded":2,"capacity":4,"host_car":"A2"}}"""
+        ) as TankProtocol.ArenaState
+        assertEquals(TankProtocol.PlayerLobby(2, 4, "A2"), state.lobby)
+        val legacy = TankProtocol.decodeInbound("""{"type":"arena_state"}""") as TankProtocol.ArenaState
+        assertNull(legacy.lobby)
+        val ack = TankProtocol.decodeInbound(
+            """{"type":"match_ack","cmd":"player_start","ok":false,"message":"等待船长"}"""
+        ) as TankProtocol.MatchAck
+        assertFalse(ack.ok)
+        assertEquals("等待船长", ack.message)
+    }
+
+
+
+    @Test
+    fun `manual driving is available before and during a match`() {
+        assertTrue(TankProtocol.permitsManualDrive("idle"))
+        assertTrue(TankProtocol.permitsManualDrive("running"))
+        for (state in listOf("preparing", "paused", "finished", "")) {
+            assertFalse(TankProtocol.permitsManualDrive(state))
+        }
+    }
+
+    @Test
+    fun `dog emergency stop from the lobby needs no car selection`() {
+        val command = TankProtocol.json.parseToJsonElement(TankProtocol.encodeDogEstop()).jsonObject
+        assertEquals("estop", command["type"]?.jsonPrimitive?.content)
+        assertFalse(command.containsKey("car_id"))
+    }
+
+    @Test
     fun `encodeMove clamps range and includes type move`() {
         val raw = TankProtocol.encodeMove(1.5f, -1.8f)
         val obj = TankProtocol.json.parseToJsonElement(raw).jsonObject

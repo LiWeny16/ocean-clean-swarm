@@ -221,7 +221,7 @@ class HubWsServer:
                     raw = json.loads(message)
                 except json.JSONDecodeError:
                     continue
-                if raw.get("type") in ("match_start", "arm_spawn"):
+                if raw.get("type") in ("match_start", "player_start", "arm_spawn"):
                     # Do not block this socket's pause/estop while waiting for hardware replies.
                     task = asyncio.create_task(self._handle_app_message(session, raw))
                     self._command_tasks.add(task)
@@ -275,18 +275,19 @@ class HubWsServer:
             if previous == car_id:
                 return True
             state = self._current_match_state()
+            boarded_order = self._fleet.get_slot(previous).boarded_order if previous else 0
             if previous:
                 await self._fleet.send_stop(previous)
                 if not slot.online or not slot.allows_player:
                     return False
                 self._fleet.set_claimed_by(previous, "")
-                if state == "idle":
+                if state == "idle" and self._fleet.practice_enabled:
                     await self._fleet.set_locked(previous, True)
             session.bound_car_id = car_id
             session.client_name = client_name
-            self._fleet.set_claimed_by(car_id, client_name)
+            self._fleet.set_claimed_by(car_id, client_name, boarded_order=boarded_order)
             await self._fleet.send_stop(car_id)
-            if state in ("idle", "running"):
+            if state == "running":
                 await self._fleet.set_locked(car_id, False)
             return self._active_binding(session) == car_id
 
@@ -316,7 +317,7 @@ class HubWsServer:
             return
         privileged = {
             "match_start", "match_pause", "match_resume", "match_reset", "match_finish",
-            "estop_all", "set_car_role", "set_game_params", "arm_spawn", "motor_config",
+            "estop_all", "set_car_role", "set_game_params", "arm_spawn", "dog_resume", "motor_config",
         }
         if msg_type in privileged and not session.is_admin:
             await session.ws.send(json.dumps({"type": "error", "code": "admin_required"}))
@@ -389,6 +390,29 @@ class HubWsServer:
             )
             if previous != car_id and slot is not None:
                 self._announce_car_selected(car_id, slot.display_name, session.client_name)
+            if previous is None:
+                if (
+                    self._match_command_handler
+                    and self._state_provider
+                    and self._state_provider(None).get("match_state") == "finished"
+                ):
+                    await self._match_command_handler({"type": "captain_boarded"})
+            return
+
+        if msg_type == "player_start":
+            car_id = self._active_binding(session)
+            reason = "只有首位登船的船长可以开赛"
+            if car_id and self._fleet.lobby()["host_car"] == car_id:
+                slot = self._fleet.get_slot(car_id)
+                if slot.online and self._match_command_handler is not None:
+                    reply = await self._match_command_handler({"type": "player_start"})
+                    if reply:
+                        await session.ws.send(json.dumps(reply, ensure_ascii=False))
+                    await self.broadcast_app_state()
+                    return
+                reason = "请等待本车与主控连接"
+            await session.ws.send(json.dumps({"type": "match_ack", "cmd": "player_start",
+                                               "ok": False, "message": reason}, ensure_ascii=False))
             return
 
         if msg_type == "unbind_car":
@@ -414,7 +438,17 @@ class HubWsServer:
             )
             return
 
+        if msg_type == "dog_resume":
+            ok = await self._dog_bridge.resume()
+            await session.ws.send(json.dumps({
+                "type": "match_ack", "cmd": msg_type, "ok": ok,
+                "message": "" if ok else "未收到机器狗的恢复确认",
+            }, ensure_ascii=False))
+            return
+
         if msg_type in ("match_start", "match_pause", "match_resume", "match_reset", "match_finish", "set_car_role", "set_game_params", "estop_all", "arm_spawn"):
+            if msg_type == "estop_all":
+                await self._dog_bridge.stop()
             if self._match_command_handler is not None:
                 reply = await self._match_command_handler(raw)
                 if reply is not None:
@@ -424,6 +458,9 @@ class HubWsServer:
 
         bound_car = self._active_binding(session)
         target_car = str(raw.get("car_id") or bound_car or "").strip().upper()
+        if msg_type == "estop" and not target_car:
+            await self._dog_bridge.stop()
+            return
         if not target_car:
             return
         if not session.is_admin and target_car != bound_car:
@@ -441,7 +478,7 @@ class HubWsServer:
                 source="player",
             )
         elif msg_type == "estop":
-            await self._fleet.send_stop(target_car)
+            await asyncio.gather(self._fleet.send_stop(target_car), self._dog_bridge.stop())
             await self._fleet.send_game_event(target_car, "estop", message="Emergency Stop!")
         elif msg_type == "shake":
             slot = self._fleet.get_slot(target_car)

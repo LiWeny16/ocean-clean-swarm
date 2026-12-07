@@ -31,6 +31,13 @@ class ArmRegister(BaseModel):
     type: Literal["arm_register"] = "arm_register"
     arms: list[str]
     version: str = "1.0.0"
+    capabilities: list[str] = Field(default_factory=list)
+
+
+class ArmGamePhase(BaseModel):
+    type: Literal["arm_game_phase"] = "arm_game_phase"
+    arm_id: Literal["a03"] = "a03"
+    phase: Literal["ready", "playing", "hold"]
 
 
 class ArmStateMsg(BaseModel):

@@ -221,9 +221,8 @@
     "penalty_light_hz": 2,
     "recovery_light": "white",
     "recovery_light_hz": 1,
-    "recovery_speed_ratio": 0.5,
-    "recovery_confirm_seconds": 0.5,
-    "score_during_recovery": false
+    "immunity_seconds": 3,
+    "score_during_immunity": true
   },
   "scoring_rules": {
     "position_reference": "trash_center",

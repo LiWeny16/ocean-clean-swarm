@@ -23,9 +23,13 @@ camera:
   aruco_dict: "DICT_4X4_50"
   marker_size_m: 0.02
   calibration_max_age_s: 3.0
+  # 角码中心围成的矩形，按 [左, 下, 右, 上] 填写场地坐标（米）。
+  # corner_marker_rect_m: [0.10, 0.08, 1.70, 0.82]
 
 # Single geometry/rules source shared with the confirmed 180 × 90 cm print map.
 map_file: maps/blue_cycle.json
+# 仅适用于 12 月 7 日已测量的现场桌面、镜位和车顶码。
+# field_survey_file: surveys/s100-demo-table.json
 arena:
   # Runtime corner order: bottom-left, bottom-right, top-right, top-left.
   corner_marker_ids: [10, 11, 12, 13]
@@ -35,6 +39,8 @@ cars:
   A1:
     role: "player"
     marker_id: 1
+    # 蓝车车头相对顶码的现场标定；玩家领车时交回手动控制。
+    patrol: {roof_yaw_offset_deg: 92, turn_sign: 1, throttle: 0.38}
     mac: ""
   A2:
     role: "player"

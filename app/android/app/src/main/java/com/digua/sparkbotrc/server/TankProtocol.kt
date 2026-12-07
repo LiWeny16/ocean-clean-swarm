@@ -18,6 +18,9 @@ object TankProtocol {
     const val DEFAULT_RDK_HUB_HOST = "192.168.1.117"
     const val DISCOVER_REQUEST_MAGIC = "SPARKBOT_DISCOVER"
 
+    internal fun permitsManualDrive(matchState: String): Boolean =
+        matchState == "idle" || matchState == "running"
+
     val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -79,6 +82,16 @@ object TankProtocol {
     )
 
     sealed interface InboundMessage
+
+    @Serializable
+    data class PlayerLobby(
+        val boarded: Int = 0,
+        val capacity: Int = 4,
+        @SerialName("host_car") val hostCar: String? = null
+    )
+
+    @Serializable
+    data class MatchAck(val cmd: String, val ok: Boolean, val message: String = "") : InboundMessage
 
     @Serializable
     data class Telemetry(
@@ -149,6 +162,24 @@ object TankProtocol {
     )
 
     @Serializable
+    data class RecycleAward(
+        val id: String,
+        @SerialName("trash_type") val trashType: String,
+        val zone: String,
+        val points: Int
+    ) {
+        fun caption(): String {
+            val name = when (trashType) {
+                "foam" -> "泡沫"
+                "bottle_cap" -> "瓶盖"
+                "fishing_net" -> "渔网"
+                else -> "垃圾"
+            }
+            return "$name → ${zone.substringBefore('_')} 区  +${points}分"
+        }
+    }
+
+    @Serializable
     data class ArenaCarSnapshot(
         val role: String = "player",
         val online: Boolean = false,
@@ -163,10 +194,12 @@ object TankProtocol {
         @SerialName("penalty_state") val penaltyState: String = "NORMAL",
         @SerialName("speed_cap") val speedCap: Float = 1.0f,
         val score: Int = 0,
+        @SerialName("recycle_awards") val recycleAwards: List<RecycleAward> = emptyList(),
         @SerialName("foam_count") val foamCount: Int = 0,
         @SerialName("bottle_cap_count") val bottleCapCount: Int = 0,
         @SerialName("fishing_net_count") val fishingNetCount: Int = 0,
         @SerialName("penalty_remaining_s") val penaltyRemainingS: Float = 0f,
+        @SerialName("penalty_count") val penaltyCount: Int = 0,
         @SerialName("claimed_by") val claimedBy: String = "",
         @SerialName("control_mode") val controlMode: String? = null,
         val joinable: Boolean? = null,
@@ -200,7 +233,8 @@ object TankProtocol {
         val scores: ArenaScores = ArenaScores(),
         val leaderboard: List<LeaderboardEntry> = emptyList(),
         @SerialName("bound_car") val boundCar: String? = null,
-        val cars: Map<String, ArenaCarSnapshot> = emptyMap()
+        val cars: Map<String, ArenaCarSnapshot> = emptyMap(),
+        val lobby: PlayerLobby? = null
     ) : InboundMessage
 
     private fun round2(value: Float): Float {
@@ -259,6 +293,8 @@ object TankProtocol {
     fun encodeEstop(carId: String): String =
         json.encodeToString(EstopCommand(carId = carId))
 
+    fun encodeDogEstop(): String = """{"type":"estop"}"""
+
     fun encodeDiscoverAck(wsPort: Int): String =
         json.encodeToString(DiscoverAck(wsPort = wsPort))
 
@@ -271,6 +307,7 @@ object TankProtocol {
                 "config_ack" -> json.decodeFromJsonElement(ConfigAck.serializer(), element)
                 "pong" -> json.decodeFromJsonElement(Pong.serializer(), element)
                 "bind_ack" -> json.decodeFromJsonElement(BindAck.serializer(), element)
+                "match_ack" -> json.decodeFromJsonElement(MatchAck.serializer(), element)
                 "arena_state" -> json.decodeFromJsonElement(ArenaState.serializer(), element)
                 else -> null
             }

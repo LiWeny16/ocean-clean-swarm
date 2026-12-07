@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import random
@@ -101,6 +102,10 @@ class DogBridge:
         self._rng = random.Random()
         self._selection_deck: list[int] = []
         self._last_selection_idx: int = -1
+        self._stopped = False
+        self._host_control = False
+        self._stop_epoch = 0
+        self._resume_ack: asyncio.Future[bool] | None = None
 
     def next_car_selected_text(self, car_id: str, display_name: str = "") -> str:
         clean_id = car_id.strip().upper()
@@ -131,16 +136,26 @@ class DogBridge:
             self._ws = ws
             self._dog_id = str(raw.get("dog_id", "vbot"))
             self._loco_action = str(raw.get("loco_action", ""))
+            self._host_control = raw.get("host_control") is True
             logger.info("Robot dog '%s' online (loco=%s)", self._dog_id, self._loco_action)
             await ws.send(json.dumps({"type": "dog_register_ack", "ok": True, "dog_id": self._dog_id}))
+            if self._host_control:
+                await self._send_control("stop" if self._stopped else "sync")
         elif msg_type == "dog_state" and self._ws is ws:
             self._loco_action = str(raw.get("loco_action", self._loco_action))
         elif msg_type == "dog_ack" and self._ws is ws:
             logger.debug("Dog ack: %s", raw)
+        elif msg_type == "dog_control_ack" and self._ws is ws:
+            if raw.get("stopped") is True:
+                self._stopped = True
+            if raw.get("action") == "resume" and self._resume_ack and not self._resume_ack.done():
+                self._resume_ack.set_result(raw.get("stopped") is False)
 
     def on_disconnected(self, ws: Any) -> None:
         if self._ws is ws:
             self._ws = None
+            self._host_control = False
+            self._cancel_resume()
             logger.warning("Robot dog '%s' disconnected", self._dog_id)
 
     async def react(
@@ -150,7 +165,7 @@ class DogBridge:
         volume: int | None = None,
         allow_locomotion: bool | None = None,
     ) -> bool:
-        if self._ws is None:
+        if self._ws is None or self._stopped:
             return False
         preset = DOG_REACTION_PRESETS.get(event, DOG_REACTION_PRESETS["cheer"])
         payload = {
@@ -175,10 +190,55 @@ class DogBridge:
             logger.warning("Failed sending reaction to dog: %s", exc)
             return False
 
+    async def legacy_recycle(self, car_id: str, label: str, points: int) -> None:
+        # The current arena host reads the same awards as the phones.
+        if not self._host_control:
+            await self.react("scored", text=f"{car_id} 分类成功，投进{label}区，加{points}分！")
+
+    async def _send_control(self, action: str) -> bool:
+        if self._ws is None or not self._host_control:
+            return False
+        try:
+            await asyncio.wait_for(self._ws.send(json.dumps({"type": "dog_control", "action": action})), timeout=0.6)
+            return True
+        except Exception as exc:
+            logger.warning("Failed sending Vbot control %s: %s", action, exc)
+            return False
+
+    async def stop(self) -> bool:
+        self._stop_epoch += 1
+        self._stopped = True
+        self._cancel_resume()
+        return await self._send_control("stop")
+
+    def _cancel_resume(self) -> None:
+        if self._resume_ack and not self._resume_ack.done():
+            self._resume_ack.set_result(False)
+
+    async def resume(self) -> bool:
+        if not self._host_control or not self.online or self._resume_ack is not None:
+            return False
+        epoch = self._stop_epoch
+        pending = asyncio.get_running_loop().create_future()
+        self._resume_ack = pending
+        try:
+            if not await self._send_control("resume"):
+                return False
+            confirmed = await asyncio.wait_for(pending, timeout=1.5) and epoch == self._stop_epoch
+            if confirmed:
+                self._stopped = False
+            return confirmed
+        except asyncio.TimeoutError:
+            return False
+        finally:
+            self._resume_ack = None
+
     def snapshot(self) -> dict[str, Any]:
         return {
             "online": self.online,
             "dog_id": self._dog_id,
             "loco_action": self._loco_action,
             "last_event": self._last_event,
+            "stopped": self._stopped,
+            "host_control": self._host_control,
         }

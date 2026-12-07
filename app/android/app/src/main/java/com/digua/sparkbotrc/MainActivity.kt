@@ -51,6 +51,8 @@ class MainActivity : ComponentActivity() {
                 val arenaScores by vm.arenaScores.collectAsStateWithLifecycle()
                 val arenaCars by vm.arenaCars.collectAsStateWithLifecycle()
                 val matchState by vm.matchState.collectAsStateWithLifecycle()
+                val playerLobby by vm.playerLobby.collectAsStateWithLifecycle()
+                val startingMatch by vm.startingMatch.collectAsStateWithLifecycle()
                 val matchRemainingS by vm.matchRemainingS.collectAsStateWithLifecycle()
                 val leaderboard by vm.leaderboard.collectAsStateWithLifecycle()
                 val boardedCarId by vm.boardedCarId.collectAsStateWithLifecycle()
@@ -84,7 +86,7 @@ class MainActivity : ComponentActivity() {
                         } else if (event == Lifecycle.Event.ON_STOP) {
                             vm.onAppStopped()
                         } else if (event == Lifecycle.Event.ON_PAUSE) {
-                            vm.emergencyStop()
+                            vm.onAppPaused()
                         }
                     }
                     lifecycleOwner.lifecycle.addObserver(observer)
@@ -131,6 +133,7 @@ class MainActivity : ComponentActivity() {
                             onPreviewSelectCar = vm::selectCarId,
                             onBoardShip = vm::boardShip,
                             onReconnectHub = vm::reconnectHub,
+                            onEmergencyStop = vm::emergencyStop,
                             onOpenSettings = {
                                 vm.refreshLocalIps()
                                 showSettings = true
@@ -147,6 +150,7 @@ class MainActivity : ComponentActivity() {
                             leaderboard = leaderboard,
                             arenaScores = arenaScores,
                             arenaCars = arenaCars,
+                            arenaMapFrame = vm.arenaMapFrame,
                             serverStatus = serverStatus,
                             clientConnected = clientConnected,
                             clientAddress = if (settings.hubMode) telemetry?.ip else clientAddress,
@@ -166,12 +170,17 @@ class MainActivity : ComponentActivity() {
                             onDogReactClick = { ev -> vm.triggerDogReact(ev) },
                             onDanceClick = vm::triggerDance,
                             onEmergencyStop = vm::emergencyStop,
+                            onStopPlayerMotion = vm::stopPlayerMotion,
+                            playerLobby = playerLobby,
+                            startingMatch = startingMatch,
+                            onStartMatch = vm::startPlayerMatch,
                             onOpenAdmin = {
-                                vm.emergencyStop()
+                                vm.stopPlayerMotion()
                                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://${settings.hubHost}:8080/admin")))
                             },
                             onRetryServer = vm::retryServer,
                             onOpenSettings = {
+                                vm.stopPlayerMotion()
                                 vm.refreshLocalIps()
                                 showSettings = true
                             }

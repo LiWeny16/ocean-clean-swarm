@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import heapq
 import math
+import random
+import time
+from collections import deque
 from dataclasses import dataclass
 
 import cv2
 
-from ocean_board.config import AppConfig, CarRole
+from ocean_board.config import AppConfig, CarRole, PatrolConfig
 from ocean_board.protocol import CarPoseSnapshot
 from ocean_board.vision.field_detector import FieldDetector, TrashItem
 
@@ -26,14 +29,15 @@ class GridPlanner:
         detector = FieldDetector(self.config)
         self.blocked = [[False] * self.cols for _ in range(self.rows)]
         solids = [i.rect for i in a.islands] + [a.arm_zone_rect]
+        left, bottom, right, top = a.drive_rect_m or (0, 0, a.width_m, a.height_m)
         for r in range(self.rows):
             for c in range(self.cols):
                 x, y = self._to_world(r, c)
                 self.blocked[r][c] = (
-                    x < self.margin
-                    or x > a.width_m - self.margin
-                    or y < a.buoy_y_min + self.margin
-                    or y > a.buoy_y_max - self.margin
+                    x < left + self.margin
+                    or x > right - self.margin
+                    or y < max(bottom, a.buoy_y_min) + self.margin
+                    or y > min(top, a.buoy_y_max) - self.margin
                     or any(
                         x0 - self.margin <= x <= x1 + self.margin
                         and y0 - self.margin <= y <= y1 + self.margin
@@ -57,17 +61,31 @@ class GridPlanner:
         return all(math.hypot(x - ox, y - oy) > 2 * self.margin for ox, oy in occupied)
 
     def segment_clear(self, start, goal, occupied=()):
-        steps = max(1, math.ceil(math.dist(start, goal) / (self.cell_m / 2)))
-        return all(
-            self._free(
-                self._to_cell(
-                    start[0] + (goal[0] - start[0]) * i / steps,
-                    start[1] + (goal[1] - start[1]) * i / steps,
-                ),
-                occupied,
-            )
-            for i in range(steps + 1)
-        )
+        # Walk every crossed grid edge. Fixed-distance sampling can skip a thin
+        # corner of an occupied cell even when both sample endpoints are clear.
+        row, col = self._to_cell(*start)
+        end_row, end_col = self._to_cell(*goal)
+        dx, dy = goal[0] - start[0], goal[1] - start[1]
+        sc, sr = (1 if dx > 0 else -1), (1 if dy > 0 else -1)
+        tx = ((col + (sc > 0)) * self.cell_m - start[0]) / dx if dx else math.inf
+        ty = ((row + (sr > 0)) * self.cell_m - start[1]) / dy if dy else math.inf
+        while self._free((row, col), occupied):
+            if (row, col) == (end_row, end_col):
+                return True
+            cross_x = tx if col != end_col else math.inf
+            cross_y = ty if row != end_row else math.inf
+            if abs(cross_x - cross_y) < 1e-10 and (
+                not self._free((row, col + sc), occupied)
+                or not self._free((row + sr, col), occupied)
+            ):
+                return False
+            if cross_x <= cross_y:
+                col += sc
+                tx += self.cell_m / abs(dx)
+            if cross_y <= cross_x:
+                row += sr
+                ty += self.cell_m / abs(dy)
+        return False
 
     def plan_path(self, start, goal, occupied=()):
         s, g = self._to_cell(*start), self._to_cell(*goal)
@@ -118,6 +136,19 @@ class GridPlanner:
                     heapq.heappush(opened, (cost + math.dist(nxt, g), nxt))
         return []
 
+    def reachable_cells(self, start, occupied):
+        first = self._to_cell(*start)
+        if not self._free(first, occupied):
+            return set()
+        seen, queue = {first}, deque([first])
+        while queue:
+            r, c = queue.popleft()
+            for nxt in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)):
+                if nxt not in seen and self._free(nxt, occupied):
+                    seen.add(nxt)
+                    queue.append(nxt)
+        return seen
+
 
 def _steer_toward(pose, x, y, speed=0.65):
     err = (
@@ -129,12 +160,107 @@ def _steer_toward(pose, x, y, speed=0.65):
     return round(max(-0.85, min(0.85, -err / 55)), 2), speed if abs(err) < 35 else 0.0
 
 
+class AreaPatrol:
+    """Visit each navigable map sector in shuffled order, following camera fixes."""
+
+    def __init__(self, grid: GridPlanner, settings: PatrolConfig, rng=None):
+        self.grid = grid
+        self.settings = settings
+        self.rng = rng or random.Random()
+        self.sectors = {}
+        # Sample goals throughout the arena; A* still uses the full finer grid.
+        for row in range(2, grid.rows, 4):
+            for col in range(2, grid.cols, 4):
+                if grid._free((row, col)):
+                    sector = col * 3 // grid.cols, row * 2 // grid.rows
+                    self.sectors.setdefault(sector, []).append(grid._to_world(row, col))
+        self.remaining = []
+        self.last_sector = None
+        self.path = []
+        self.progress_xy = None
+        self.progress_at = 0.0
+
+    def _choose_goal(self, start, occupied):
+        if not self.sectors:
+            return []
+        if not self.remaining:
+            self.remaining = list(self.sectors)
+            self.rng.shuffle(self.remaining)
+            if len(self.remaining) > 1 and self.remaining[-1] == self.last_sector:
+                self.remaining[0], self.remaining[-1] = self.remaining[-1], self.remaining[0]
+        sector = self.remaining.pop()
+        candidates = [p for p in self.sectors[sector]
+                      if math.dist(p, start) >= 0.12 and self.grid._free(self.grid._to_cell(*p), occupied)]
+        if not candidates:
+            return []
+        path = self.grid.plan_path(start, self.rng.choice(candidates), occupied)
+        if not path:
+            reachable = self.grid.reachable_cells(start, occupied)
+            candidates = [p for p in candidates if self.grid._to_cell(*p) in reachable]
+            if candidates:
+                path = self.grid.plan_path(start, self.rng.choice(candidates), occupied)
+        if path:
+            self.last_sector = sector
+            path.insert(0, self.grid._to_world(*self.grid._to_cell(*start)))
+        return path
+
+    def steer(self, pose, x, y, speed=None):
+        heading = pose.yaw_deg + self.settings.roof_yaw_offset_deg
+        bearing = math.degrees(math.atan2(y - pose.y, x - pose.x))
+        error = (bearing - heading + 180) % 360 - 180
+        steer = self.settings.turn_sign * max(-0.48, min(0.48, error / 58))
+        throttle = self.settings.throttle if speed is None else min(speed, self.settings.throttle)
+        return round(steer, 2), throttle if abs(error) <= 18 else 0.0
+
+    def motion(self, pose, occupied):
+        start = pose.x, pose.y
+        if not pose.visible or not self.grid._free(self.grid._to_cell(*start), occupied):
+            self.path.clear()
+            return 0.0, 0.0
+        now = time.monotonic()
+        if not self.path or math.dist(start, self.path[-1]) < 0.045:
+            self.path = self._choose_goal(start, occupied)
+            self.progress_xy, self.progress_at = start, now
+        if not self.path:
+            return 0.0, 0.0
+        if math.dist(start, self.progress_xy) >= 0.025:
+            self.progress_xy, self.progress_at = start, now
+        elif now - self.progress_at > 5.0:
+            self.path.clear()
+            return 0.0, 0.0
+        # Only advance along the contiguous part of the route we can actually see
+        # a clear segment to. Check parked and moving cars again at every decision.
+        target_index = None
+        for index, point in enumerate(self.path):
+            if (math.dist(start, point) > 0.14
+                    or not self.grid.segment_clear(start, point, occupied)):
+                break
+            target_index = index
+        if target_index is None or math.dist(start, self.path[target_index]) < 0.002:
+            self.path = self.grid.plan_path(start, self.path[-1], occupied)
+            if self.path:
+                self.path.insert(0, self.grid._to_world(*self.grid._to_cell(*start)))
+            return 0.0, 0.0
+        target = self.path[target_index]
+        # Keep the current target until reached, even if it is the final one.
+        del self.path[:target_index]
+        steer, throttle = self.steer(pose, *target)
+        if throttle:
+            heading = math.radians(pose.yaw_deg + self.settings.roof_yaw_offset_deg)
+            stride = min(0.045, math.dist(start, target))
+            ahead = start[0] + stride * math.cos(heading), start[1] + stride * math.sin(heading)
+            if not self.grid.segment_clear(start, ahead, occupied):
+                return steer, 0.0
+        return steer, round(throttle * min(1.0, math.dist(start, target) / 0.045), 2)
+
+
 class AIBotController:
     """Two competitive strategies; both consider only category-correct recycling."""
 
     def __init__(self, config: AppConfig) -> None:
         self._config = config
         self._planner = GridPlanner(config)
+        self.patrol_grid = GridPlanner(config, cell_m=0.02) if any(c.patrol for c in config.cars.values()) else None
         self._detector = FieldDetector(config)
         self._zone_targets = {}
         for name, zone in config.arena.zones.items():
@@ -217,7 +343,7 @@ class AIBotController:
                 break
         return (best[1], best[2], best[3]) if best else None
 
-    def _recover(self, pose, occupied):
+    def _recover(self, pose, occupied, steer=_steer_toward):
         # Escape the hazard toward a nearby collision-free location, without crossing solids.
         a, det = self._config.arena, self._detector
         candidates = []
@@ -256,19 +382,23 @@ class AIBotController:
                 candidates.append((distance, goal))
         if not candidates:
             return 0.0, 0.0
-        return _steer_toward(pose, *min(candidates)[1], speed=0.65)
+        return steer(pose, *min(candidates)[1], speed=0.65)
 
     def compute_motion(
-        self, role, pose, penalty_state, trash_items, remaining_s=math.inf, occupied=()
+        self, role, pose, penalty_state, trash_items, remaining_s=math.inf, occupied=(), patrol=None
     ):
         if (
             not pose.visible
-            or penalty_state == "PENALTY"
+            or penalty_state in ("PENALTY", "ELIMINATED")
             or role not in ("ai_safe", "ai_risky")
         ):
             return 0.0, 0.0
-        if penalty_state == "RECOVERY":
-            return self._recover(pose, occupied)
+        if penalty_state in ("RECOVERY", "IMMUNE") and self._detector.danger_overlap_ratio(
+            pose.x, pose.y, yaw_deg=pose.yaw_deg
+        ) > 0:
+            return self._recover(pose, occupied, patrol.steer if patrol else _steer_toward)
+        if patrol is not None:
+            return patrol.motion(pose, occupied)
         # Once the prop reaches its correct zone, back off so the 1.5 s detached
         # settlement can begin. Merely stopping against it would never score.
         touching_recycled_target = any(

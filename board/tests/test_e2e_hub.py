@@ -108,6 +108,9 @@ async def test_full_hub_ws_roundtrip(monkeypatch) -> None:
                 "x": 0.25,
                 "y": 0.6,
             }  # free drive active after boarding in idle
+            assert engine.match_state == "idle"
+            assert engine.match_elapsed_s == 0.0
+            assert engine.scores["total"] == 0
 
             await app_ws.send(json.dumps({"type": "speed", "car_id": "A1", "coeff": 0.8}))
             speed_cmd = json.loads(await asyncio.wait_for(car_ws.recv(), timeout=2.0))
@@ -170,6 +173,7 @@ async def test_full_hub_ws_roundtrip(monkeypatch) -> None:
                 )
             arm_task = asyncio.create_task(_auto_fulfill_spawns())
             await app_ws.send(json.dumps({"type": "match_start", "mode": "2p2ai"}))
+            assert json.loads(await asyncio.wait_for(car_ws.recv(), timeout=2.0)) == neutral
             spawned_types = await asyncio.wait_for(arm_task, timeout=4.0)
             assert spawned_types.count("foam") == 2
             assert spawned_types.count("bottle_cap") == 2

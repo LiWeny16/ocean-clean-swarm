@@ -1,0 +1,26 @@
+{
+  "generator": "Built-in image_gen",
+  "reference": "User-supplied landscape Blue Cycle player-control reference (boat, lighthouse and two cyan control cards). Reference used for style and subjects; no embedded UI screenshot.",
+  "assets": [
+    {
+      "key": "ocean_backdrop_v1",
+      "transparent": false,
+      "prompt": "Use case: illustration-story. Asset type: production background layer for a landscape Android children's ocean recycling game. Input image is a STYLE AND COLOR REFERENCE. Extract and repaint just its ocean-and-sky environment into a clean full-bleed wide landscape image, about 2.2:1. Remove every UI element, all writing, numbers, icons, panels, handles, the boat and lighthouse. Soft turquoise blue sky, wispy rounded cloud banks toward the far edges, faint distant green-blue coastline at edges, cheerful cyan sea with gentle rolling painterly waves and small foam strokes. Horizon around one third from the top. A quiet clear central area for overlaid score text; lower half softly textured blue water suitable behind control panels. Match the reference's charming illustrated storybook game art, softly painted dimensional color, delicate paper texture, friendly sunny daylight. No harsh vector blocks, no sci-fi gloss, no sharp noise, no high-contrast objects in the middle, no text or UI. The output is only background artwork, no white frame or rounded outer corners."
+    },
+    {
+      "key": "recycling_boat_v1",
+      "transparent": true,
+      "prompt": "Use case: illustration-story. Asset type: standalone transparent game sprite, not a UI mockup. Input image is a style and subject reference. Make a charming small ocean-cleaning robot boat inspired by the boat at the LEFT of the reference. White rounded cabin, blue hull, darker cyan windshield with two friendly curved mint eyes and a smile, small warm yellow beacon, recycling arrow symbol on cabin side, front scoop/grid for collecting marine litter. Three-quarter view facing right, low playful proportions, riding on a small splash of blue water and white foam. Soft painted children's board-game illustration with gentle depth and a fine paper-like texture, coherent with reference. All of boat and small splash fully visible, centered, tightly framed with 5-8 percent transparent margin. Genuine transparent background surrounding the sprite, no sky or scene rectangle, no checkerboard baked in. No text, no wordmarks, no letters, no UI, no added characters. Wide sprite around 1.6:1."
+    },
+    {
+      "key": "lighthouse_island_v1",
+      "transparent": true,
+      "prompt": "Use case: illustration-story. Asset type: isolated transparent scenery sprite for Android ocean game HUD. Input image is a style and subject reference. Create a small peaceful island with a cute white-and-blue striped lighthouse like the FAR RIGHT of the reference, soft low mint-green coastal hills, a tiny pale sand shoreline and a little white surf. Two little white seagulls in the air to the left. Cheerful blue-cyan-mint palette, softly painted storybook game illustration with gentle dimensional shading and fine paper texture, not flat vector, not photorealistic or shiny 3D. Composition wide about 1.8:1; lighthouse on the right third and low hills to left. Entire sprite visible, little transparent padding. Genuine transparent background, no rectangular sky or sea backdrop, no checkerboard baked in. No text, no UI, no people."
+    },
+    {
+      "key": "coral_corner_v1",
+      "transparent": true,
+      "prompt": "Use case: illustration-story. Asset type: transparent bottom-corner decoration for a children's ocean game control card. Input image is STYLE REFERENCE, especially the seaweed, starfish and coral near its lower corners. Create one small cluster anchored to bottom LEFT: flowing mint and jade seaweed at left, soft blue sea plants, small white branching coral, one pale golden five-arm starfish near bottom and a tiny curved strip of blue sand/rock. All elements entirely inside frame. Keep upper and right half empty transparent space so it can sit behind a real joystick without obscuring it. Soft hand-painted storybook illustration, gently dimensional, fine paper texture, friendly round silhouettes, limited pastel cyan/mint/cream palette matching reference. Genuine transparent background, not a scene or UI card, no text, no border, no visible checkerboard. Square composition with 4 percent transparent padding around the cluster."
+    }
+  ]
+}

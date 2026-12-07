@@ -27,13 +27,16 @@ def main() -> None:
     except FileNotFoundError:
         sftp.mkdir(args.remote_dir)
 
-    for fname in ("vbot_worker.py", "run_vbot.sh", "README.md"):
+    for fname in ("model_commentary.py", "arena_presenter.py", "arena_tools.py", "face_roster.py",
+                  "arena_host.py", "arena_music.py", "arena_theme.wav", "arena_wake.wav", "local_voice.py", "speaker_direction.py", "vision_follow.py",
+                  "vbot_worker.py", "run_vbot.sh", "README.md"):
         src = sdk_dir / fname
         if src.exists():
             dst = f"{args.remote_dir}/{fname}"
-            # Ensure LF line endings on Linux shell/python files
-            content = src.read_text(encoding="utf-8").replace("\r\n", "\n")
-            with sftp.file(dst, "w") as f:
+            content = src.read_bytes()
+            if src.suffix != ".wav":
+                content = content.replace(b"\r\n", b"\n")
+            with sftp.file(dst, "wb") as f:
                 f.write(content)
             if fname.endswith(".sh"):
                 sftp.chmod(dst, 0o755)

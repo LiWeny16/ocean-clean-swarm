@@ -1,0 +1,9 @@
+commentary.local.json
+arena_host.estop
+face_roster.local.json
+face_models/
+asr_models/
+asr_runtime/
+vision_models/
+speaker_direction.local.json
+speaker_pcm.local.json
