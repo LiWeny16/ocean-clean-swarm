@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-06T15:35:00+08:00",
+  "services": {
+    "rdk_hub": {
+      "host": "192.168.1.117",
+      "ws_port": 8765,
+      "udp_discover_port": 8766,
+      "web_port": 8080
+    },
+    "vbot": {
+      "host": "192.168.1.116",
+      "ws_path": "/ws/dog",
+      "default_volume": 95,
+      "allow_locomotion": true
+    },
+    "arms": {
+      "ws_path": "/ws/arm"
+    },
+    "rdk_x5_le": {
+      "host": "192.168.1.192"
+    }
+  },
+  "car_defaults": {
+    "server_host": "192.168.1.117",
+    "server_port": 8765,
+    "speed_coeff": 1.0,
+    "light_mode": 2,
+    "volume": 80,
+    "brightness": 85,
+    "motor_config": {
+      "left_invert": false,
+      "right_invert": true,
+      "swap_lr": false
+    }
+  },
+  "cars": {
+    "cc:68:c7:a1:1e:70": {
+      "car_id": "A1",
+      "display_name": "地瓜1号",
+      "role": "player",
+      "marker_id": 1,
+      "chassis_mac": "b8:7b:4d:b4:ef:c0",
+      "enabled": true,
+      "note": "Car #1"
+    },
+    "cc:68:c7:a1:24:40": {
+      "car_id": "A2",
+      "display_name": "地瓜2号",
+      "role": "player",
+      "marker_id": 2,
+      "chassis_mac": "b8:7b:4d:b4:ee:e0",
+      "enabled": true,
+      "note": "Car #2"
+    },
+    "cc:68:c7:a0:99:40": {
+      "car_id": "A3",
+      "display_name": "地瓜3号",
+      "role": "ai_safe",
+      "marker_id": 3,
+      "chassis_mac": "b8:7b:4d:b4:ef:b4",
+      "enabled": true,
+      "note": "Car #3"
+    },
+    "cc:68:c7:a2:1a:9c": {
+      "car_id": "A4",
+      "display_name": "地瓜4号",
+      "role": "ai_risky",
+      "marker_id": 4,
+      "chassis_mac": "b8:7b:4d:b4:08:4c",
+      "enabled": true,
+      "note": "Car #4"
+    },
+    "cc:68:c7:93:76:40": {
+      "car_id": "A5",
+      "display_name": "地瓜5号",
+      "role": "spare",
+      "marker_id": 5,
+      "chassis_mac": "b8:7b:4d:b4:05:d0",
+      "enabled": true,
+      "note": "Car #5 (Special / Spare)"
+    }
+  }
+}

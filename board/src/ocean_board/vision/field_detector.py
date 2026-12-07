@@ -267,6 +267,7 @@ class FieldDetector:
         k3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
         k5 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
 
+        # 1. Yellow-green fishing-net balls; A_top mat (>10k px) is excluded by area <= 3200.
         yg_raw = cv2.inRange(hsv, np.array([22, 60, 100], np.uint8), np.array([45, 185, 230], np.uint8))
         yg_mask = cv2.bitwise_and(yg_raw, valid_mask)
         yg_mask = cv2.morphologyEx(yg_mask, cv2.MORPH_OPEN, k3)
@@ -285,6 +286,7 @@ class FieldDetector:
             if item is not None:
                 items.append(item)
 
+        # 2. Bright white foam blocks vs white+green-logo bottle caps.
         white_raw = cv2.inRange(hsv, np.array([0, 0, 190], np.uint8), np.array([179, 85, 255], np.uint8))
         cap_green_raw = cv2.inRange(hsv, np.array([36, 45, 80], np.uint8), np.array([95, 255, 255], np.uint8))
         cap_green = cv2.bitwise_and(cap_green_raw, cv2.bitwise_not(yg_claimed))

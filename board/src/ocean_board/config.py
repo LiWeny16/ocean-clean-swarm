@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field, FiniteFloat, field_validator
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, field_validator
 
 CarRole = Literal["player", "ai_safe", "ai_risky"]
 TrashType = Literal["foam", "bottle_cap", "fishing_net"]
@@ -14,11 +14,16 @@ TrashType = Literal["foam", "bottle_cap", "fishing_net"]
 class NetworkConfig(BaseModel):
     rdk_ip: str = "192.168.1.117"
     gateway_ip: str = "192.168.1.1"
+    gateway_config_enabled: bool = True
+    gateway_config_url: str = ""
+    gateway_config_timeout_s: float = Field(default=1.5, gt=0)
     wifi_ssid: str = "OpenNet-2.4G"
+    wifi_hint: str = "OpenNet-2.4G / OpenNet 5G"
     ws_host: str = "0.0.0.0"
     ws_port: int = 8765
     udp_discover_port: int = 8766
     web_port: int = 8080
+    lan_only: bool = True
     admin_pin_env: str = "OCEAN_ADMIN_PIN"
     car_telemetry_timeout_s: float = Field(default=5.0, gt=0)
     car_send_timeout_s: float = Field(default=0.35, gt=0)
@@ -59,6 +64,8 @@ class IslandConfig(BaseModel):
 
 
 class WhirlpoolConfig(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     cx: float = 0.50
     cy: float = 0.45
     rx: float = 0.16
@@ -81,6 +88,8 @@ class ZoneConfig(BaseModel):
 
 
 class ArenaConfig(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     width_m: float = 1.80
     height_m: float = 0.90
     corner_marker_ids: list[int] = Field(default_factory=lambda: [10, 11, 12, 13])
@@ -108,8 +117,16 @@ class CarDefinition(BaseModel):
     role: CarRole = "player"
     marker_id: int
     mac: str = ""
+    display_name: str = ""
     spawn: tuple[float, float] = (0.1, 0.69)
     patrol: PatrolConfig | None = None
+
+
+def default_car_display_name(car_id: str) -> str:
+    clean = car_id.strip().upper()
+    if clean.startswith("A") and clean[1:].isdigit():
+        return f"地瓜{clean[1:]}号"
+    return clean or "地瓜号"
 
 
 class ArmConfig(BaseModel):
@@ -264,13 +281,23 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         source = json.loads((cfg_path.parent / map_path).read_text(encoding="utf-8"))
         raw = apply_print_map(raw, source)
     if survey_path := raw.pop("field_survey_file", None):
-        survey = json.loads((cfg_path.parent / survey_path).read_text(encoding="utf-8"))
-        raw.setdefault("camera", {}).update(survey["camera"])
-        raw["arena"].update(survey["arena"])
-        for car, marker in survey["markers"].items():
-            raw["cars"][car]["marker_id"] = marker
-        for name, (x0, y0, x1, y1) in survey["zone_rects_m"].items():
+        survey_file = Path(survey_path)
+        if not survey_file.is_absolute():
+            survey_file = cfg_path.parent / survey_file
+        survey = json.loads(survey_file.read_text(encoding="utf-8"))
+        raw.setdefault("camera", {}).update(survey.get("camera", {}))
+        raw.setdefault("arena", {}).update(survey.get("arena", {}))
+        for car, marker in (survey.get("markers") or {}).items():
+            if car in raw.get("cars", {}):
+                raw["cars"][car]["marker_id"] = marker
+        for name, rect_m in (survey.get("zone_rects_m") or {}).items():
+            x0, y0, x1, y1 = rect_m
             if x0 >= x1 or y0 >= y1:
                 raise ValueError(f"Invalid surveyed zone {name}")
-            raw["arena"]["zones"][name]["polygon"] = [(x0,y0), (x1,y0), (x1,y1), (x0,y1)]
+            raw["arena"]["zones"][name]["polygon"] = [
+                (x0, y0),
+                (x1, y0),
+                (x1, y1),
+                (x0, y1),
+            ]
     return AppConfig.model_validate(raw)

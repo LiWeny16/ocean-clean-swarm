@@ -1,0 +1,767 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>蓝色循环 · RDK S100 实时中控面板</title>
+  <style>
+    :root {
+      --bg: #07131e;
+      --panel: #0d1f2f;
+      --panel-alt: #11283c;
+      --border: #1e4562;
+      --text: #e6f4fb;
+      --muted: #84a9c0;
+      --cyan: #22d3ee;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --purple: #a855f7;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at top right, #0e2c44 0%, var(--bg) 55%);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      padding: 16px;
+      line-height: 1.4;
+    }
+    a { color: var(--cyan); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 14px 18px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      margin-bottom: 16px;
+    }
+    .title-block h1 { margin: 0; font-size: 20px; letter-spacing: 0.3px; }
+    .title-block small { color: var(--muted); font-size: 12px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--muted);
+      display: inline-block;
+    }
+    .dot.ok { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .dot.warn { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+    .dot.err { background: var(--red); box-shadow: 0 0 8px var(--red); }
+
+    .grid-main {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+    }
+    .card-hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .card-hdr h2 { margin: 0; font-size: 15px; color: var(--cyan); font-weight: 600; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+    button {
+      font: inherit;
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel-alt);
+      color: var(--text);
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--cyan); }
+    button.active { background: #0f4c6b; border-color: var(--cyan); }
+
+    /* Cameras */
+    .cam-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 12px;
+    }
+    .cam-box {
+      background: #040b12;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .cam-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 7px 10px;
+      background: var(--panel-alt);
+      font-size: 12px;
+      gap: 6px;
+    }
+    .cam-stage {
+      position: relative;
+      aspect-ratio: 16 / 9;
+      background: #02070c;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: zoom-in;
+    }
+    .cam-stage img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    .cam-fallback {
+      position: absolute;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 16px;
+      color: var(--muted);
+      font-size: 12px;
+      background: rgba(2, 7, 12, 0.85);
+    }
+
+    /* Fleet Cards */
+    .fleet-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 10px;
+    }
+    .dev-card {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12px;
+    }
+    .dev-card.online { border-color: rgba(34, 197, 94, 0.55); }
+    .dev-card.offline { opacity: 0.78; }
+    .dev-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+      font-weight: 600;
+      font-size: 13px;
+    }
+    .kv {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 2px 0;
+      border-bottom: 1px dashed rgba(132, 169, 192, 0.14);
+    }
+    .kv:last-child { border-bottom: 0; }
+    .k { color: var(--muted); }
+    .bat-bar {
+      height: 5px;
+      border-radius: 99px;
+      background: #1a354b;
+      overflow: hidden;
+      margin-top: 6px;
+    }
+    .bat-fill { height: 100%; background: var(--green); transition: width 0.3s; }
+
+    /* Subsystems row */
+    .sub-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td {
+      text-align: left;
+      padding: 7px 8px;
+      border-bottom: 1px solid rgba(30, 69, 98, 0.6);
+      white-space: nowrap;
+    }
+    th { color: var(--muted); font-weight: 600; }
+    .port-pill {
+      display: inline-block;
+      padding: 1px 6px;
+      margin-right: 4px;
+      border-radius: 6px;
+      font-size: 11px;
+      border: 1px solid var(--border);
+    }
+    .port-pill.up { background: rgba(34, 197, 94, 0.16); border-color: var(--green); color: #86efac; }
+    .port-pill.down { background: rgba(239, 68, 68, 0.12); border-color: rgba(239, 68, 68, 0.4); color: #fca5a5; }
+
+    /* Events */
+    #events {
+      max-height: 190px;
+      overflow-y: auto;
+      font-size: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .ev { padding: 4px 8px; background: var(--panel-alt); border-radius: 6px; }
+    .ev .t { color: var(--muted); margin-right: 8px; }
+
+    /* Modal */
+    #modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.88);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 999;
+      padding: 20px;
+    }
+    #modal.open { display: flex; }
+    #modal img { max-width: 96vw; max-height: 92vh; border-radius: 10px; border: 1px solid var(--cyan); }
+
+    @media (max-width: 1080px) {
+      .grid-main { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="title-block">
+      <h1>蓝色循环 · RDK S100 实时中控面板</h1>
+      <small>设备连接监控 · 局域网拓扑探针 · 多路摄像头实时视频流</small>
+    </div>
+    <div class="chips">
+      <span class="chip"><span id="hubDot" class="dot"></span><span id="hubTxt">Hub 连接中</span></span>
+      <span class="chip" id="matchChip">赛况: 待机 · 100.0s</span>
+      <span class="chip" id="wifiChip">Wi-Fi: --</span>
+      <span class="chip mono" id="sysChip">S100: --</span>
+      <a id="playLink" class="chip" href="/play">玩家扫码版</a>
+      <a id="refLink" class="chip" href="/">裁判大屏</a>
+    </div>
+  </header>
+
+  <section class="grid-main">
+    <div class="card">
+      <div class="card-hdr">
+        <h2>实时摄像头画面</h2>
+        <div class="chips">
+          <button id="btnOverlay" onclick="toggleOverlay()">叠加识别框: 开</button>
+          <button id="btnPauseCams" onclick="toggleCamsPause()">暂停视频</button>
+          <button onclick="refreshSources()">重新扫描摄像头</button>
+        </div>
+      </div>
+      <div id="camGrid" class="cam-grid">
+        <div class="muted">正在扫描可用摄像头...</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-hdr">
+        <h2>全队设备实时连接总览</h2>
+        <span class="muted" id="devSummary">--</span>
+      </div>
+      <div id="carGrid" class="fleet-grid"></div>
+      <div id="subGrid" class="sub-grid"></div>
+    </div>
+  </section>
+
+  <section class="grid-main">
+    <div class="card">
+      <div class="card-hdr">
+        <h2>局域网节点与端口探针</h2>
+        <span class="muted" id="lanUpdated">刷新中...</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>节点</th>
+              <th>角色</th>
+              <th>IP</th>
+              <th>MAC</th>
+              <th>版本 / 电量</th>
+              <th>Ping</th>
+              <th>ARP</th>
+              <th>服务端口</th>
+            </tr>
+          </thead>
+          <tbody id="lanRows"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-hdr">
+        <h2>局域网 ARP 邻居表 &amp; 事件日志</h2>
+        <span class="muted" id="portsSummary">监听端口: --</span>
+      </div>
+      <div class="table-wrap" style="max-height:170px; overflow-y:auto; margin-bottom:12px;">
+        <table>
+          <thead>
+            <tr><th>IP</th><th>MAC</th><th>网卡</th><th>状态</th></tr>
+          </thead>
+          <tbody id="neighRows"></tbody>
+        </table>
+      </div>
+      <div class="card-hdr" style="margin-bottom:6px;">
+        <h2>实时事件流</h2>
+        <button onclick="clearEvents()">清空</button>
+      </div>
+      <div id="events"></div>
+    </div>
+  </section>
+
+  <div id="modal" onclick="closeModal()">
+    <img id="modalImg" alt="camera preview" />
+  </div>
+
+  <script>
+    const WS_PORT = __WS_PORT__;
+    const WEB_PORT = __WEB_PORT__;
+    const RDK_IP = "__RDK_IP__";
+    const STANDALONE = __STANDALONE__;
+
+    const el = (id) => document.getElementById(id);
+    el("refLink").href = STANDALONE
+      ? `http://${location.hostname || RDK_IP}:${WEB_PORT}/`
+      : "/";
+    el("playLink").href = STANDALONE
+      ? `http://${location.hostname || RDK_IP}:${WEB_PORT}/play`
+      : "/play";
+
+    let overlayOn = true;
+    let camsPaused = false;
+    let camKey = "";
+    let latestArena = null;
+    let latestMonitor = null;
+    let wsConnected = false;
+    const prevStatus = {};
+
+    const MATCH_NAMES = {
+      idle: "待机",
+      preparing: "机械臂投放中",
+      running: "进行中",
+      paused: "已暂停",
+      finished: "已结束",
+    };
+
+    function logEvent(msg, level = "info") {
+      const box = el("events");
+      const now = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+      const row = document.createElement("div");
+      row.className = "ev";
+      const color = level === "err" ? "#fca5a5" : level === "ok" ? "#86efac" : "#e6f4fb";
+      row.innerHTML = `<span class="t mono">${now}</span><span style="color:${color}"></span>`;
+      row.lastChild.textContent = msg;
+      box.prepend(row);
+      while (box.children.length > 60) box.removeChild(box.lastChild);
+    }
+
+    function clearEvents() { el("events").replaceChildren(); }
+
+    function trackStateChange(key, value, label) {
+      if (prevStatus[key] === undefined) {
+        prevStatus[key] = value;
+        return;
+      }
+      if (prevStatus[key] !== value) {
+        prevStatus[key] = value;
+        logEvent(`${label}: ${value ? "上线 / 正常" : "离线 / 断开"}`, value ? "ok" : "err");
+      }
+    }
+
+    function streamUrl(sourceId) {
+      return `/api/camera/stream?source=${encodeURIComponent(sourceId)}&overlay=${overlayOn ? 1 : 0}&t=${Date.now()}`;
+    }
+
+    function toggleOverlay() {
+      overlayOn = !overlayOn;
+      el("btnOverlay").textContent = `叠加识别框: ${overlayOn ? "开" : "关"}`;
+      el("btnOverlay").classList.toggle("active", overlayOn);
+      camKey = "";
+      if (latestMonitor) renderCameras(latestMonitor.cameras || []);
+    }
+
+    function toggleCamsPause() {
+      camsPaused = !camsPaused;
+      el("btnPauseCams").textContent = camsPaused ? "恢复视频" : "暂停视频";
+      el("btnPauseCams").classList.toggle("active", camsPaused);
+      camKey = "";
+      if (latestMonitor) renderCameras(latestMonitor.cameras || []);
+    }
+
+    async function refreshSources() {
+      try {
+        const res = await fetch("/api/camera/sources");
+        const cams = await res.json();
+        camKey = "";
+        renderCameras(cams);
+        logEvent(`重新扫描摄像头，发现 ${cams.length} 个源`);
+      } catch (e) {
+        logEvent("扫描摄像头失败", "err");
+      }
+    }
+
+    function openModal(sourceId) {
+      el("modalImg").src = streamUrl(sourceId);
+      el("modal").classList.add("open");
+    }
+
+    function closeModal() {
+      el("modal").classList.remove("open");
+      el("modalImg").removeAttribute("src");
+    }
+
+    function renderCameras(cams) {
+      const grid = el("camGrid");
+      if (!cams || !cams.length) {
+        if (camKey !== "empty") {
+          camKey = "empty";
+          grid.innerHTML = `<div class="muted">未检测到可用摄像头节点。</div>`;
+        }
+        return;
+      }
+      const nextKey = cams.map(c => `${c.id}:${c.available ? 1 : 0}`).join("|") + `|${overlayOn}|${camsPaused}`;
+      if (nextKey === camKey) return;
+      camKey = nextKey;
+
+      for (const oldImg of grid.querySelectorAll("img")) {
+        oldImg.removeAttribute("src");
+      }
+      grid.replaceChildren();
+      for (const cam of cams) {
+        const box = document.createElement("div");
+        box.className = "cam-box";
+
+        const bar = document.createElement("div");
+        bar.className = "cam-bar";
+        const resStr = cam.res ? `${cam.res[0]}×${cam.res[1]}` : cam.kind;
+        bar.innerHTML = `<span><b></b> <span class="muted"></span></span><span class="mono muted">${resStr}</span>`;
+        bar.querySelector("b").textContent = cam.label;
+        bar.querySelector(".muted").textContent = cam.detail ? `· ${cam.detail}` : "";
+
+        const stage = document.createElement("div");
+        stage.className = "cam-stage";
+        stage.onclick = () => openModal(cam.id);
+
+        const fb = document.createElement("div");
+        fb.className = "cam-fallback";
+
+        if (camsPaused) {
+          fb.style.display = "flex";
+          fb.textContent = "视频流已暂停";
+        } else {
+          const img = document.createElement("img");
+          img.alt = cam.label;
+          img.src = streamUrl(cam.id);
+          img.onerror = () => {
+            fb.style.display = "flex";
+            fb.textContent = `${cam.label} 暂无画面或被其他进程独占`;
+          };
+          img.onload = () => { fb.style.display = "none"; };
+          stage.appendChild(img);
+        }
+        stage.appendChild(fb);
+        box.appendChild(bar);
+        box.appendChild(stage);
+        grid.appendChild(box);
+      }
+    }
+
+    function renderDevices(mon) {
+      const LIGHT_NAMES = {
+        2: "w2 常亮",
+        3: "w3 快闪",
+        4: "w4 慢呼吸",
+        5: "w5 快呼吸",
+        6: "w6 流光",
+        7: "w7 炫彩",
+        8: "w8 休眠",
+        9: "w9 红闪惩罚",
+        10: "w10 白闪脱困",
+      };
+
+      const cars = mon.cars || {};
+      const carGrid = el("carGrid");
+      carGrid.replaceChildren();
+
+      let onlineCars = 0;
+      const entries = Object.entries(cars);
+      for (const [cid, c] of entries) {
+        if (c.online) onlineCars++;
+        trackStateChange(`car_${cid}`, !!c.online, `小车 ${cid} (${c.display_name || cid})`);
+
+        const card = document.createElement("div");
+        card.className = `dev-card ${c.online ? "online" : "offline"}`;
+        const bat = (typeof c.battery_pct === "number" && c.battery_pct >= 0) ? c.battery_pct : null;
+        const rssi = (typeof c.rssi === "number" && c.rssi !== 0) ? `${c.rssi} dBm` : "--";
+        const rtt = c.rtt_ms != null ? `${c.rtt_ms} ms` : (c.ping_ok ? "OK" : "--");
+        const ver = c.version ? `v${c.version}` : "未上报";
+        const boardTag = c.board || "--";
+        const chassisTxt = c.online
+          ? (c.chassis_online ? `<span style="color:#86efac">底盘在线</span>` : `<span style="color:#fca5a5">底盘离线!</span>`)
+          : "--";
+        const chargeTxt = c.charging ? " ⚡充电中" : "";
+        const batColor = (bat === null || !c.chassis_online || bat < 25) ? "var(--red)" : (c.charging ? "var(--cyan)" : "var(--green)");
+        const lightTxt = LIGHT_NAMES[c.light_mode] || (c.light_mode != null ? `w${c.light_mode}` : "--");
+        const upTxt = (typeof c.uptime_s === "number" && c.uptime_s > 0) ? `${Math.floor(c.uptime_s / 60)}m${c.uptime_s % 60}s` : "--";
+        const sramTxt = (typeof c.free_sram === "number" && c.free_sram > 0) ? `${Math.round(c.free_sram / 1024)} KB` : "--";
+        const pose = c.pose?.visible
+          ? `(${Number(c.pose.x).toFixed(2)}, ${Number(c.pose.y).toFixed(2)}) ${Number(c.pose.yaw_deg).toFixed(0)}°`
+          : "未见 Tag";
+
+        card.innerHTML = `
+          <div class="dev-top">
+            <span><span class="dot ${c.online ? "ok" : (c.ping_ok ? "warn" : "err")}"></span> ${cid} · ${c.display_name || cid}</span>
+            <span class="muted">${c.online ? "WS在线" : (c.ping_ok ? "Ping通/未连WS" : "离线")}</span>
+          </div>
+          <div class="kv"><span class="k">固件 / 板型</span><span class="mono">${ver} · ${boardTag}</span></div>
+          <div class="kv"><span class="k">IP / Ping</span><span class="mono">${c.ip || "--"} · ${rtt}</span></div>
+          <div class="kv"><span class="k">MAC</span><span class="mono">${c.mac || "--"}</span></div>
+          <div class="kv"><span class="k">电量 / 信号</span><span class="mono">${bat !== null ? bat + "%" + chargeTxt : "--"} · ${rssi}</span></div>
+          <div class="kv"><span class="k">底盘 / 灯效</span><span class="mono">${chassisTxt} · ${lightTxt}</span></div>
+          <div class="kv"><span class="k">运行 / 内存</span><span class="mono">${upTxt} · ${sramTxt}</span></div>
+          <div class="kv"><span class="k">接管 / 状态</span><span>${c.claimed_by || (c.role === "spare" ? "备用" : c.role)} · ${c.penalty_state || "NORMAL"}</span></div>
+          <div class="kv"><span class="k">视觉定位</span><span class="mono">${pose}</span></div>
+          <div class="bat-bar"><div class="bat-fill" style="width:${bat ?? 0}%; background:${batColor}"></div></div>
+        `;
+        carGrid.appendChild(card);
+      }
+
+      const subGrid = el("subGrid");
+      subGrid.replaceChildren();
+
+      // Arms
+      for (const [armId, arm] of Object.entries(mon.arms || {})) {
+        trackStateChange(`arm_${armId}`, !!arm.online, `机械臂 ${armId}`);
+        const card = document.createElement("div");
+        card.className = `dev-card ${arm.online ? "online" : "offline"}`;
+        card.innerHTML = `
+          <div class="dev-top">
+            <span><span class="dot ${arm.online ? "ok" : "err"}"></span> 机械臂 ${armId}</span>
+            <span class="muted">${arm.online ? arm.state : "离线"}</span>
+          </div>
+          <div class="kv"><span class="k">固件 / 协议</span><span class="mono">${arm.version ? "v" + arm.version : "--"}</span></div>
+          <div class="kv"><span class="k">任务</span><span class="mono">${arm.current_task_id || "--"}</span></div>
+          <div class="kv"><span class="k">异常</span><span>${arm.error || "无"}</span></div>
+        `;
+        subGrid.appendChild(card);
+      }
+
+      // Robot Dog
+      const dog = mon.dog || {};
+      trackStateChange("dog_vbot", !!dog.online, "机器狗 Vbot");
+      const dogCard = document.createElement("div");
+      dogCard.className = `dev-card ${dog.online ? "online" : "offline"}`;
+      dogCard.innerHTML = `
+        <div class="dev-top">
+          <span><span class="dot ${dog.online ? "ok" : (dog.ping_ok ? "warn" : "err")}"></span> 机器狗 ${dog.dog_id || "vbot"}</span>
+          <span class="muted">${dog.online ? "WS在线" : "离线"}</span>
+        </div>
+        <div class="kv"><span class="k">IP / Ping</span><span class="mono">${dog.host || "--"} · ${dog.rtt_ms != null ? dog.rtt_ms + " ms" : "--"}</span></div>
+        <div class="kv"><span class="k">动作 / 事件</span><span class="mono">${dog.loco_action || "--"} · ${dog.last_event || "--"}</span></div>
+      `;
+      subGrid.appendChild(dogCard);
+
+      // Edge Compute Nodes (e.g. RDK X5)
+      const edgeNodes = mon.edge_nodes || {};
+      const x5 = edgeNodes.rdk_x5 || {};
+      const x5Online = !!(x5.agent_online || x5.ping_ok);
+      trackStateChange("edge_rdk_x5", !!x5.agent_online, "RDK X5 代理服务");
+      const x5Sys = x5.system || {};
+      const x5Cams = x5.cameras || [];
+      const x5Card = document.createElement("div");
+      x5Card.className = `dev-card ${x5.agent_online ? "online" : "offline"}`;
+      x5Card.innerHTML = `
+        <div class="dev-top">
+          <span><span class="dot ${x5.agent_online ? "ok" : (x5.ping_ok ? "warn" : "err")}"></span> RDK X5 辅控</span>
+          <span class="muted">${x5.agent_online ? "Agent在线" : (x5.ping_ok ? "Ping通/无Agent" : "离线")}</span>
+        </div>
+        <div class="kv"><span class="k">IP / Ping</span><span class="mono">${x5.ip || "192.168.1.192"} · ${x5.rtt_ms != null ? x5.rtt_ms + " ms" : "--"}</span></div>
+        <div class="kv"><span class="k">负载 / 内存</span><span class="mono">${x5Sys.load_1m ?? "--"} · ${x5Sys.mem_pct != null ? x5Sys.mem_pct + "%" : "--"}${x5Sys.temp_c != null ? " · " + x5Sys.temp_c + "°C" : ""}</span></div>
+        <div class="kv"><span class="k">挂载摄像头</span><span class="mono">${x5Cams.length ? x5Cams.map(c => c.id).join(", ") : (x5.agent_online ? "0 个" : "--")}</span></div>
+      `;
+      subGrid.appendChild(x5Card);
+
+      // Vision + Apps
+      const vis = mon.vision || {};
+      const apps = mon.apps || [];
+      const visCard = document.createElement("div");
+      visCard.className = `dev-card ${vis.has_frame ? "online" : ""}`;
+      visCard.innerHTML = `
+        <div class="dev-top">
+          <span><span class="dot ${vis.calibrated ? "ok" : (vis.has_frame ? "warn" : "err")}"></span> 视觉 &amp; App 客户端</span>
+          <span class="muted">${vis.backend || "--"}</span>
+        </div>
+        <div class="kv"><span class="k">标定 / 帧率</span><span class="mono">${vis.calibrated ? "已标定" : "未标定"} · ${vis.fps ?? 0} fps</span></div>
+        <div class="kv"><span class="k">垃圾目标 / 延迟</span><span class="mono">${vis.trash_count ?? 0} 个 · ${vis.frame_age_s ?? "--"} s</span></div>
+        <div class="kv"><span class="k">App 连接数</span><span class="mono">${apps.length}</span></div>
+      `;
+      subGrid.appendChild(visCard);
+
+      el("devSummary").textContent = `小车 ${onlineCars}/${entries.length} 在线 · 机器狗 ${dog.online ? "在线" : "离线"} · RDK X5 ${x5Online ? "在线" : "离线"}`;
+    }
+
+    function renderLan(lan) {
+      if (!lan) return;
+      const rows = el("lanRows");
+      rows.replaceChildren();
+      const carsById = latestMonitor?.cars || {};
+      for (const h of lan.hosts || []) {
+        trackStateChange(`lan_${h.id}`, !!h.reachable, `局域网节点 ${h.label} (${h.ip || "?"})`);
+        const tr = document.createElement("tr");
+        const portsHtml = Object.entries(h.ports || {})
+          .map(([p, up]) => `<span class="port-pill ${up ? "up" : "down"} mono">:${p}</span>`)
+          .join("");
+        const pingTxt = h.reachable
+          ? `<span style="color:#86efac" class="mono">${h.rtt_ms != null ? h.rtt_ms + " ms" : "可达"}</span>`
+          : `<span style="color:#fca5a5">不可达</span>`;
+        let metaTxt = "--";
+        if (h.id && h.id.startsWith("car_")) {
+          const cid = h.id.slice(4);
+          const car = carsById[cid];
+          if (car) {
+            const v = car.version ? `v${car.version}` : "--";
+            const b = (typeof car.battery_pct === "number" && car.battery_pct >= 0) ? `${car.battery_pct}%` : "--";
+            const ch = car.charging ? "⚡" : "";
+            metaTxt = `${v} · ${b}${ch}`;
+          }
+        } else if (h.id === "rdk_s100") {
+          const ctrlVer = latestMonitor?.controller_version ? `v${latestMonitor.controller_version}` : "--";
+          metaTxt = `${ctrlVer} · 市电`;
+        }
+        tr.innerHTML = `
+          <td><span class="dot ${h.reachable ? "ok" : "err"}"></span> ${h.label}</td>
+          <td class="muted">${h.role}</td>
+          <td class="mono">${h.ip || "--"}</td>
+          <td class="mono muted">${h.mac || "--"}</td>
+          <td class="mono">${metaTxt}</td>
+          <td>${pingTxt}</td>
+          <td class="mono muted">${h.arp_state || "--"}</td>
+          <td>${portsHtml || "--"}</td>
+        `;
+        rows.appendChild(tr);
+      }
+
+      const nRows = el("neighRows");
+      nRows.replaceChildren();
+      for (const n of lan.neighbors || []) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td class="mono">${n.ip}</td><td class="mono">${n.mac || "--"}</td><td class="mono">${n.dev || "--"}</td><td class="mono muted">${n.state || "--"}</td>`;
+        nRows.appendChild(tr);
+      }
+
+      const sys = lan.system || {};
+      el("wifiChip").textContent = `Wi-Fi: ${lan.wifi_ssid || "--"}`;
+      const ctrlVer = latestMonitor?.controller_version ? `v${latestMonitor.controller_version} · ` : "";
+      const load = sys.load_1m != null ? `Load ${sys.load_1m}` : "Load --";
+      const mem = sys.mem_pct != null ? `Mem ${sys.mem_pct}%` : "Mem --";
+      const temp = sys.temp_c != null ? ` · ${sys.temp_c}°C` : "";
+      el("sysChip").textContent = `S100: ${ctrlVer}${load} · ${mem}${temp}`;
+
+      const ports = (lan.listening_ports || []).map(p => ":" + p.port).join(" ");
+      el("portsSummary").textContent = `S100 监听端口: ${ports || "--"}`;
+      el("lanUpdated").textContent = `邻居 ${ (lan.neighbors || []).length } 项 · ${new Date().toLocaleTimeString("zh-CN", { hour12: false })}`;
+    }
+
+    function updateHeader(mon) {
+      const m = mon.match || {};
+      const st = MATCH_NAMES[m.state] || m.state || "idle";
+      el("matchChip").textContent = `赛况: ${st} · ${Number(m.remaining_s ?? 100).toFixed(1)}s · 总分 ${m.scores?.total ?? 0}`;
+      const ok = wsConnected || mon.hub_connected;
+      el("hubDot").className = `dot ${ok ? "ok" : "err"}`;
+      el("hubTxt").textContent = ok ? "Hub 实时连接" : "Hub 未连接";
+    }
+
+    async function pollMonitor() {
+      try {
+        const res = await fetch("/api/monitor");
+        const mon = await res.json();
+        latestMonitor = mon;
+        updateHeader(mon);
+        renderDevices(mon);
+        renderLan(mon.lan);
+        renderCameras(mon.cameras || []);
+      } catch (e) {
+        logEvent("拉取 /api/monitor 失败", "err");
+      }
+    }
+
+    function connectWs() {
+      const host = location.hostname || RDK_IP || "127.0.0.1";
+      const ws = new WebSocket(`ws://${host}:${WS_PORT}/ws/app`);
+      ws.onopen = () => {
+        wsConnected = true;
+        el("hubDot").className = "dot ok";
+        el("hubTxt").textContent = "Hub WS 实时连接";
+        logEvent("已连接 Hub WebSocket /ws/app", "ok");
+      };
+      ws.onclose = () => {
+        wsConnected = false;
+        el("hubDot").className = "dot warn";
+        el("hubTxt").textContent = "Hub WS 重连中";
+        setTimeout(connectWs, 2000);
+      };
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === "arena_state") {
+            latestArena = msg;
+            if (latestMonitor) {
+              latestMonitor.match = {
+                state: msg.match_state,
+                elapsed_s: msg.elapsed_s,
+                remaining_s: msg.remaining_s,
+                scores: msg.scores,
+                arm_busy: msg.arm_busy,
+                last_error: msg.last_error,
+              };
+              for (const [cid, c] of Object.entries(msg.cars || {})) {
+                latestMonitor.cars[cid] = { ...(latestMonitor.cars[cid] || {}), ...c };
+              }
+              latestMonitor.arms = msg.arms || latestMonitor.arms;
+              latestMonitor.dog = { ...(latestMonitor.dog || {}), ...(msg.dog || {}) };
+              updateHeader(latestMonitor);
+              renderDevices(latestMonitor);
+            }
+          }
+        } catch (_) {}
+      };
+    }
+
+    logEvent("中控面板初始化完成");
+    pollMonitor();
+    setInterval(pollMonitor, 1800);
+    connectWs();
+  </script>
+</body>
+</html>

@@ -335,21 +335,35 @@ async def test_admin_binding_isolation_and_fifth_car(engine, monkeypatch):
         engine._config,
         engine._fleet,
         engine._arm_bridge,
+        state_provider=engine.build_arena_state,
         match_command_handler=engine.handle_match_command,
     )
     a, b = AppClientSession(RecordingWs()), AppClientSession(RecordingWs())
     h._app_sessions = {1: a, 2: b}
     await h._handle_app_message(a, {"type": "match_start"})
     assert a.ws.msgs[-1]["code"] == "admin_required" and engine.match_state == "idle"
+    car_ws = RecordingWs()
+    await engine._fleet.on_car_telemetry(car_ws, {"type": "telemetry", "car_id": "A1"})
     await h._handle_app_message(
         a, {"type": "bind_car", "car_id": "A1", "client_name": "same"}
     )
+    assert a.ws.msgs[-1]["ok"]
     await h._handle_app_message(
         b, {"type": "bind_car", "car_id": "A1", "client_name": "same"}
     )
     assert not b.ws.msgs[-1]["ok"]
+    await h._handle_app_message(
+        b, {"type": "bind_car", "car_id": "A2", "client_name": "other"}
+    )
+    assert not b.ws.msgs[-1]["ok"]
     await h._handle_app_message(b, {"type": "move", "car_id": "A1", "y": 1})
     assert b.ws.msgs[-1]["code"] == "car_not_bound"
+    engine.match_state = "paused"
+    await h._handle_app_message(a, {"type": "move", "car_id": "A1", "y": 1})
+    assert car_ws.msgs[-1] == {"type": "move", "x": 0.0, "y": 0.0}
+    engine.match_state = "idle"
+    await h._handle_app_message(a, {"type": "move", "car_id": "A1", "y": 0.5})
+    assert car_ws.msgs[-1] == {"type": "move", "x": 0.0, "y": 0.5}
     await h._handle_app_message(a, {"type": "admin_login", "pin": "test-only-pin"})
     assert a.is_admin
     await h._handle_app_message(a, {"type": "set_game_params", "duration_s": 120})
@@ -652,6 +666,8 @@ async def test_new_boarding_after_finish_opens_practice(engine):
 
 
 async def test_partial_footprint_not_100_percent_in_zone_does_not_score(engine):
+    # Push foam from outside A_top so its center (1.36) is inside A_top [1.34, 1.74],
+    # but its left footprint vertex (1.335) still protrudes outside the zone boundary.
     for step, tx in enumerate((1.28, 1.32, 1.36)):
         engine._fleet.update_pose("A1", CarPoseSnapshot(x=tx - 0.05, y=0.64, visible=True))
         fp = ((tx - 0.025, 0.62), (tx + 0.025, 0.62), (tx + 0.025, 0.66), (tx - 0.025, 0.66))
@@ -662,6 +678,7 @@ async def test_partial_footprint_not_100_percent_in_zone_does_not_score(engine):
         await engine._update_trash_and_scoring(float(t))
     assert engine.scores["total"] == 0
 
+    # Push further inside so 100% of the footprint is strictly within A_top.
     engine._fleet.update_pose("A1", CarPoseSnapshot(x=1.36, y=0.64, visible=True))
     fp_in = ((1.385, 0.62), (1.435, 0.62), (1.435, 0.66), (1.385, 0.66))
     engine._latest_trash = [TrashItem("foam", 1.41, 0.64, 900, footprint=fp_in)]
@@ -674,6 +691,7 @@ async def test_partial_footprint_not_100_percent_in_zone_does_not_score(engine):
 
 
 async def test_jitter_and_tiny_graze_do_not_steal_ownership(engine):
+    # Car A2 parking next to jittering trash (<= 6 mm) cannot acquire last_pusher.
     engine._fleet.update_pose("A2", CarPoseSnapshot(x=1.35, y=0.64, visible=True))
     engine._latest_trash = [TrashItem("foam", 1.40, 0.64, 900)]
     await engine._update_trash_and_scoring(1.0)
@@ -681,6 +699,7 @@ async def test_jitter_and_tiny_graze_do_not_steal_ownership(engine):
     await engine._update_trash_and_scoring(1.1)
     assert next(iter(engine._tracked_trash.values())).last_pusher == ""
 
+    # Car A1 pushes from outside into A_top (>= 3 cm), then A2 grazes by only 1 cm: A1 keeps ownership.
     await engine.reset_match()
     engine._fleet.update_pose("A2", CarPoseSnapshot(x=0.2, y=0.7, visible=True))
     await push(engine, "foam", (1.50, 0.64))
@@ -695,6 +714,7 @@ async def test_jitter_and_tiny_graze_do_not_steal_ownership(engine):
 
 
 async def test_pre_existing_in_zone_and_anti_replay_block_duplicate_scoring(engine):
+    # 1. Pre-existing item already inside A_top cannot be nudged for score.
     engine._fleet.update_pose("A1", CarPoseSnapshot(x=1.45, y=0.64, visible=True))
     engine._latest_trash = [TrashItem("foam", 1.50, 0.64, 900)]
     await engine._update_trash_and_scoring(5.0)
@@ -705,6 +725,7 @@ async def test_pre_existing_in_zone_and_anti_replay_block_duplicate_scoring(engi
         await engine._update_trash_and_scoring(float(t))
     assert engine.scores["total"] == 0
 
+    # 2. Valid push scores once; pushing the scored item > 13 cm within A_top or replaying event_id never double-scores.
     await engine.reset_match()
     await push(engine, "foam", (1.42, 0.64))
     for t in np.arange(10.3, 11.9, 0.1):
@@ -712,6 +733,7 @@ async def test_pre_existing_in_zone_and_anti_replay_block_duplicate_scoring(engi
     assert engine.scores["total"] == 2
     assert len(engine._scored_event_ids) == 1
 
+    # Nudge the scored foam 20 cm further right inside A_top (> 0.13 m normal matching threshold)
     engine._fleet.update_pose("A1", CarPoseSnapshot(x=1.57, y=0.64, visible=True))
     engine._latest_trash = [TrashItem("foam", 1.62, 0.64, 900)]
     await engine._update_trash_and_scoring(12.0)
@@ -731,11 +753,16 @@ def test_real_prop_detector_separates_foam_cap_net_and_ignores_green_mat(cfg):
     t._homography = np.array([[0.0014, 0, 0.0], [0, -0.00125, 0.90], [0, 0, 1.0]])
     d = FieldDetector(cfg, t.pixel_to_world)
 
+    # Synthetic real-like blue ocean mat + A_top green mat (large, must NOT be detected as bottle_cap)
     img = np.full((720, 1280, 3), (150, 120, 50), dtype=np.uint8)
+    # Draw large A_top olive-green mat (BGR ~ (110, 170, 178) -> H~26, S~98, V~178)
     cv2.rectangle(img, (960, 80), (1220, 320), (110, 170, 178), -1)
+    # 1. White foam block inside A_top (BGR ~ (215, 225, 240))
     cv2.rectangle(img, (1040, 160), (1085, 200), (215, 225, 240), -1)
+    # 2. C'estbon bottle cap in open field: white ring + bright green center logo (BGR ~ (90, 165, 80))
     cv2.circle(img, (400, 300), 16, (215, 220, 230), -1)
     cv2.circle(img, (400, 300), 5, (85, 165, 75), -1)
+    # 3. Yellow-green fishing_net ball in open field (away from islands/arm/whirlpool: x=0.50m, y=0.25m)
     cv2.circle(img, (360, 520), 17, (110, 180, 185), -1)
 
     found = d.detect_trash(img)

@@ -7,7 +7,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from ocean_board.config import AppConfig, CarRole
+from ocean_board.config import AppConfig, CarRole, default_car_display_name
 from ocean_board.protocol import CarPoseSnapshot, CarTelemetry, clamp_axis
 
 logger = logging.getLogger(__name__)
@@ -36,6 +36,7 @@ class CarSlot:
     role: CarRole
     marker_id: int
     configured_mac: str = ""
+    display_name: str = ""
     telemetry_timeout_s: float = 5.0
     ws: Any = None
     mac: str = ""
@@ -54,10 +55,10 @@ class CarSlot:
 
     # 《蓝色循环》 competition state per car
     score: int = 0
-    recycle_awards: list[dict] = field(default_factory=list)
     foam_count: int = 0
     fishing_net_count: int = 0
     bottle_cap_count: int = 0
+    recycle_awards: list[dict[str, Any]] = field(default_factory=list)
     penalty_state: PenaltyState = "NORMAL"
     penalty_count: int = 0
     penalty_until_ts: float = 0.0
@@ -93,6 +94,7 @@ class FleetManager:
                 role=defn.role,
                 marker_id=defn.marker_id,
                 configured_mac=defn.mac.strip().lower(),
+                display_name=defn.display_name.strip() or default_car_display_name(car_id),
                 telemetry_timeout_s=config.network.car_telemetry_timeout_s,
                 open_play=config.game.default_mode == "open",
                 pose=CarPoseSnapshot(x=defn.spawn[0], y=defn.spawn[1], visible=False),
@@ -114,10 +116,10 @@ class FleetManager:
         self._penalty_paused_at = None
         for slot in self._slots.values():
             slot.score = 0
-            slot.recycle_awards.clear()
             slot.foam_count = 0
             slot.fishing_net_count = 0
             slot.bottle_cap_count = 0
+            slot.recycle_awards.clear()
             slot.penalty_state = "NORMAL"
             slot.penalty_count = 0
             slot.penalty_until_ts = 0.0
@@ -279,7 +281,16 @@ class FleetManager:
                 await self._send_motion(slot, 0.0, 0.0)
                 return False
 
-            return await self._send_motion(slot, clamp_axis(x), clamp_axis(y))
+            scale = slot.speed_cap if slot.penalty_state == "RECOVERY" else 1.0
+            out_x = clamp_axis(x * scale)
+            out_y = clamp_axis(y * scale)
+            if (
+                (out_x != 0.0 or out_y != 0.0)
+                and slot.last_motion == (out_x, out_y)
+                and (time.monotonic() - slot.last_cmd_ts) < 0.040
+            ):
+                return True
+            return await self._send_motion(slot, out_x, out_y)
 
     async def _send_motion(self, slot: CarSlot, x: float, y: float) -> bool:
         ws = slot.ws
@@ -427,14 +438,21 @@ class FleetManager:
             if slot.control_role != "player":
                 control_mode = "ai"
             result[cid] = {
+                "display_name": slot.display_name or default_car_display_name(cid),
                 "control_mode": control_mode,
-                "joinable": slot.allows_player and not slot.claimed_by,
+                "joinable": slot.online and slot.allows_player and not slot.claimed_by,
                 "role": slot.role,
                 "marker_id": slot.marker_id,
                 "online": slot.online,
                 "mac": slot.mac,
                 "ip": tel.ip if tel else "",
                 "version": tel.version if tel else "",
+                "board": tel.board if tel else "",
+                "ssid": tel.ssid if tel else "",
+                "chassis_online": tel.chassis_online if tel else False,
+                "light_mode": tel.light_mode if tel else 2,
+                "motor_cfg": tel.motor_cfg if tel else 2,
+                "uptime_s": tel.uptime_s if tel else 0,
                 "free_sram": tel.free_sram if tel else 0,
                 "battery_pct": tel.battery_pct if tel else -1,
                 "charging": tel.charging if tel else False,
@@ -446,10 +464,10 @@ class FleetManager:
                 "penalty_remaining_s": round(max(0, slot.penalty_until_ts - (self._penalty_paused_at or time.monotonic())), 1)
                 if slot.penalty_state in ("PENALTY", "IMMUNE") else 0.0,
                 "score": slot.score,
-                "recycle_awards": list(slot.recycle_awards),
                 "foam_count": slot.foam_count,
                 "fishing_net_count": slot.fishing_net_count,
                 "bottle_cap_count": slot.bottle_cap_count,
+                "recycle_awards": list(slot.recycle_awards),
                 "claimed_by": slot.claimed_by,
                 "pose": slot.pose.model_dump(),
             }

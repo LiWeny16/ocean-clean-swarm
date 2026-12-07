@@ -19,9 +19,11 @@ class MarkerTracker:
         self._aruco_dict = cv2.aruco.getPredefinedDictionary(dict_id)
         if hasattr(cv2.aruco, "DetectorParameters"):
             self._params = cv2.aruco.DetectorParameters()
+            self._tune_detector_params(self._params)
             self._detector = cv2.aruco.ArucoDetector(self._aruco_dict, self._params)
         else:
             self._params = cv2.aruco.DetectorParameters_create()  # type: ignore[attr-defined]
+            self._tune_detector_params(self._params)
             self._detector = None
 
         self._marker_to_car: dict[int, str] = {
@@ -36,6 +38,18 @@ class MarkerTracker:
         self._frame_size: tuple[int, int] | None = None
         self._calibrated_at = 0.0
         self._last_marker_quads: dict[int, np.ndarray] = {}
+
+    @staticmethod
+    def _tune_detector_params(params: object) -> None:
+        """Improve detection of 20 mm car markers across 1.8m arena views."""
+        params.minMarkerPerimeterRate = 0.012  # type: ignore[attr-defined]
+        params.adaptiveThreshWinSizeMin = 3  # type: ignore[attr-defined]
+        params.adaptiveThreshWinSizeMax = 15  # type: ignore[attr-defined]
+        params.adaptiveThreshWinSizeStep = 4  # type: ignore[attr-defined]
+        params.perspectiveRemovePixelPerCell = 8  # type: ignore[attr-defined]
+        params.minCornerDistanceRate = 0.02  # type: ignore[attr-defined]
+        if hasattr(cv2.aruco, "CORNER_REFINE_SUBPIX"):
+            params.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX  # type: ignore[attr-defined]
 
     def _detect(self, gray: np.ndarray) -> tuple[list[np.ndarray], np.ndarray | None]:
         if self._detector is not None:
@@ -73,7 +87,10 @@ class MarkerTracker:
 
         arena = self._config.arena
         left, bottom, right, top = self._config.camera.corner_marker_rect_m or (
-            0.0, 0.0, arena.width_m, arena.height_m
+            0.0,
+            0.0,
+            arena.width_m,
+            arena.height_m,
         )
         dst = np.array(
             [[left, bottom], [right, bottom], [right, top], [left, top]],
@@ -95,6 +112,7 @@ class MarkerTracker:
             return []
 
         polys: list[np.ndarray] = []
+        # Mask corner marker cards (~4.5 cm half-size around each corner marker center)
         for mid in self._corner_ids:
             quad = self._last_marker_quads.get(mid)
             if quad is None:
@@ -102,6 +120,7 @@ class MarkerTracker:
             center = quad.mean(axis=0)
             polys.append((center + (quad - center) * 2.4).astype(np.int32))
 
+        # Mask visible car roof markers and projected car bodies
         car_half = self._config.penalty.car_size_m / 2 + 0.008
         for car_id, defn in self._config.cars.items():
             quad = self._last_marker_quads.get(defn.marker_id)
@@ -156,6 +175,7 @@ class MarkerTracker:
         if ids is None or transform is None:
             return poses
 
+        cam_cfg = self._config.camera
         for raw_id, points in zip(ids.flatten(), corners):
             car_id = self._marker_to_car.get(int(raw_id))
             if car_id is None:
@@ -163,8 +183,7 @@ class MarkerTracker:
             world_corners = cv2.perspectiveTransform(points, transform)[0]
             center = world_corners.mean(axis=0)
             forward = world_corners[:2].mean(axis=0) - center
-            camera = self._config.camera
-            center = center * camera.roof_scale + camera.roof_offset_m
+            center = center * cam_cfg.roof_scale + cam_cfg.roof_offset_m
             poses[car_id] = CarPoseSnapshot(
                 x=round(float(center[0]), 3),
                 y=round(float(center[1]), 3),

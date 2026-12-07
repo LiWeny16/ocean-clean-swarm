@@ -4,6 +4,7 @@ import asyncio
 import logging
 import math
 import random
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -89,6 +90,112 @@ class GameEngine:
         self._ai_pending: dict[str, tuple] = {}
         self._ai_requested: dict[str, float] = {}
         self._patrols: dict[str, tuple[int, int, AreaPatrol]] = {}
+        self._latest_frame_bgr: Any = None
+        self._latest_frame_ts: float = 0.0
+        self._latest_backend: str = config.camera.backend
+        self._frame_fps: float = 0.0
+        self._camera_lock = threading.Lock()
+        self._camera_enabled = True
+        self._camera_error = ""
+
+    def vision_snapshot(self) -> dict[str, Any]:
+        now = time.monotonic()
+        has_frame = self._latest_frame_bgr is not None
+        res = (
+            [int(self._latest_frame_bgr.shape[1]), int(self._latest_frame_bgr.shape[0])]
+            if has_frame
+            else None
+        )
+        visible_cars = [
+            cid for cid, slot in self._fleet.all_slots().items() if slot.pose.visible
+        ]
+        return {
+            "enabled": self._camera_enabled,
+            "error": self._camera_error,
+            "backend": self._latest_backend,
+            "calibrated": self._tracker.calibrated,
+            "has_frame": has_frame,
+            "frame_age_s": round(now - self._latest_frame_ts, 2) if self._latest_frame_ts > 0 else None,
+            "fps": round(self._frame_fps, 1),
+            "res": res,
+            "trash_count": len(self._latest_trash),
+            "visible_cars": visible_cars,
+        }
+
+    def _read_camera_frame(self) -> Any:
+        with self._camera_lock:
+            if not self._camera_enabled:
+                return None
+            return self._camera.read()
+
+    def _set_camera_enabled_sync(self, enabled: bool) -> dict[str, Any]:
+        with self._camera_lock:
+            if enabled == self._camera_enabled:
+                return {"enabled": self._camera_enabled, "error": self._camera_error}
+            if not enabled:
+                self._camera_enabled = False
+                self._camera_error = ""
+                try:
+                    self._camera.stop()
+                except Exception as exc:
+                    self._camera_error = str(exc)
+                    logger.warning("Failed to stop engine camera: %s", exc)
+                self._latest_frame_bgr = None
+                self._latest_frame_ts = 0.0
+                self._frame_fps = 0.0
+                self._latest_trash = []
+                for slot in self._fleet.all_slots().values():
+                    slot.pose.visible = False
+                logger.info("Engine camera disabled and released")
+                return {"enabled": False, "error": self._camera_error}
+
+            self._camera_error = ""
+            try:
+                self._camera.start()
+            except Exception as exc:
+                self._camera_enabled = False
+                self._camera_error = str(exc)
+                logger.warning("Failed to start engine camera: %s", exc)
+                return {"enabled": False, "error": self._camera_error}
+            self._camera_enabled = True
+            logger.info("Engine camera enabled")
+            return {"enabled": True, "error": ""}
+
+    async def set_camera_enabled(self, enabled: bool) -> dict[str, Any]:
+        """Enable or release the primary GameEngine camera without blocking the event loop."""
+        return await asyncio.to_thread(self._set_camera_enabled_sync, bool(enabled))
+
+    def latest_frame_jpeg(self, overlay: bool = False) -> tuple[bytes | None, dict[str, Any]]:
+        import cv2
+
+        meta = self.vision_snapshot()
+        if not self._camera_enabled:
+            meta["detail"] = "主控摄像头已关闭（已释放设备占用）"
+            return None, meta
+        frame = self._latest_frame_bgr
+        if frame is None:
+            return None, meta
+        img = frame.copy() if overlay else frame
+        if overlay:
+            gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+            corners, ids = self._tracker._detect(gray)
+            if ids is not None and len(corners) > 0:
+                cv2.aruco.drawDetectedMarkers(img, corners, ids)
+            cal_txt = "CAL: OK" if self._tracker.calibrated else "CAL: WAIT"
+            cal_col = (60, 230, 120) if self._tracker.calibrated else (40, 180, 255)
+            cv2.putText(
+                img,
+                f"{cal_txt} | Trash:{len(self._latest_trash)} | FPS:{self._frame_fps:.1f}",
+                (14, 30),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.7,
+                cal_col,
+                2,
+            )
+        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 82])
+        if not ok:
+            return None, meta
+        return buf.tobytes(), meta
 
     def _spawn_bg(self, coro: Any) -> None:
         task = asyncio.create_task(coro)
@@ -481,6 +588,7 @@ class GameEngine:
         det_zone: str | None,
         unmatched: set[str],
     ) -> str | None:
+        # 1. Normal nearest match for active (unscored) items within 0.13 m.
         unscored_candidates = [
             (math.hypot(t.x - det.x, t.y - det.y), uid)
             for uid in unmatched
@@ -490,6 +598,8 @@ class GameEngine:
         if dist < 0.13:
             return uid
 
+        # 2. Anti-replay match for already-scored items: wider 0.25 m radius,
+        # or missing scored item of the same type last scored in the same zone.
         scored_candidates = [
             (math.hypot(t.x - det.x, t.y - det.y), uid)
             for uid in unmatched
@@ -562,11 +672,15 @@ class GameEngine:
         for uid, tr in self._tracked_trash.items():
             if tr.scored or tr.last_seen_ts != now:
                 continue
-            observed = {cid: self._body_distance(s.pose, tr) for cid, s in slots.items() if s.pose.visible}
+            observed = {
+                cid: self._body_distance(s.pose, tr)
+                for cid, s in slots.items()
+                if s.pose.visible
+            }
             # A hidden vehicle last seen beside THIS prop makes detachment uncertain.
             tr.nearby.difference_update(observed)
-            tr.nearby.update(cid for cid, distance in observed.items() if distance <= 0.06)
-            contacts = [cid for cid, distance in observed.items() if distance <= 0.025]
+            tr.nearby.update(cid for cid, d in observed.items() if d <= 0.06)
+            contacts = [cid for cid, d in observed.items() if d <= 0.025]
             step_dist = moved_step.get(uid, 0.0)
             if contacts or step_dist > 0.0:
                 tr.settled_since = None
@@ -586,6 +700,7 @@ class GameEngine:
             elif step_dist > 0.0 and not contacts:
                 # External motion cannot acquire a new owner; previous valid pushing identity remains.
                 pass
+
             pts = self._detector.zone_score(tr.trash_type, tr.zone)
             owner = slots.get(tr.last_pusher)
             origin_ok = (
@@ -741,8 +856,15 @@ class GameEngine:
         last_bcast = 0.0
         while not stop_event.is_set():
             now = time.monotonic()
-            pkt = await asyncio.to_thread(self._camera.read)
+            pkt = await asyncio.to_thread(self._read_camera_frame)
             if pkt is not None:
+                prev_ts = self._latest_frame_ts
+                self._latest_frame_bgr = pkt.color_bgr
+                self._latest_frame_ts = pkt.timestamp
+                self._latest_backend = pkt.backend
+                if prev_ts > 0 and pkt.timestamp > prev_ts:
+                    inst_fps = 1.0 / max(1e-3, pkt.timestamp - prev_ts)
+                    self._frame_fps = inst_fps if self._frame_fps <= 0 else (0.8 * self._frame_fps + 0.2 * inst_fps)
                 poses = self._tracker.track(pkt.color_bgr)
                 for cid, pose in poses.items():
                     self._fleet.update_pose(cid, pose)
