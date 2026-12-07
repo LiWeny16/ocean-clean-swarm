@@ -262,7 +262,7 @@ class HostControlTests(unittest.TestCase):
         map_path = Path(__file__).resolve().parents[1] / "board/config/maps/blue_cycle.json"
         rules = json.loads(map_path.read_text(encoding="utf-8"))
         text = "".join(c.text for c in RULES)
-        labels = {"foam": "泡沫进绿色 A 区", "bottle_cap": "瓶盖进黄色 B 区", "fishing_net": "渔网进红色 C 区"}
+        labels = {"foam": "泡沫进绿色区", "bottle_cap": "瓶盖进红色区", "fishing_net": "渔网进紫色区"}
         for zone in rules["scoring_zones"]:
             self.assertIn(f"{labels[zone['trash_type']]}得{zone['score']}分", text)
         host._hear("退出主持人模式")
@@ -274,11 +274,43 @@ class HostControlTests(unittest.TestCase):
         host._hear("地瓜的规则")
         self.assertEqual(host._answer(host._jobs.get_nowait()[-1]), RULES)
         host._wake.reset()
-        for query, detail in (("渔网送到哪儿", "红色 C 区得6分"), ("瓶盖几分", "黄色 B 区得4分"),
-                              ("红灯罚停多久", "罚停三秒"), ("同分怎么办", "正确回收的件数")):
+        for query, detail in (
+            ("渔网送到哪儿", "紫色区得6分"),
+            ("瓶盖几分", "红色区得4分"),
+            ("绿色区放什么", "泡沫送进绿色区得2分"),
+            ("紫色区几分", "渔网送进紫色区得6分"),
+            ("红灯罚停多久", "罚停三秒"),
+            ("同分怎么办", "正确回收的件数"),
+        ):
             host._hear(query)
             answer, = host._answer(host._jobs.get_nowait()[-1])
             self.assertIn(detail, answer.text)
+
+    def test_rules_cue_performs_synchronized_head_and_light_choreography(self):
+        host = test_host()
+        cancel = threading.Event()
+
+        def respond(text, req_id, *, pre_check=False):
+            future = Future()
+            future.set_result(SimpleNamespace(success=True))
+            if not pre_check:
+                host._clock.started.set()
+                host._clock.finished.set()
+            return future
+
+        host.bridge.speak.side_effect = respond
+        host.bridge.loco_action = "RL_TROT"
+        self.assertTrue(host._present(RULES[1], cancel))
+        self.assertGreaterEqual(host.bridge._move_head.call_count, 4)
+        light_rgbs = [call_args.args[0] for call_args in host.bridge.set_light.call_args_list]
+        self.assertIn([0, 230, 90], light_rgbs)
+        self.assertIn([255, 50, 60], light_rgbs)
+        self.assertIn([175, 70, 255], light_rgbs)
+        host.bridge.host_turn.assert_not_called()
+
+        self.assertTrue(host._present(RULES[3], cancel))
+        self.assertIn(call(0.55), host.bridge.host_turn.call_args_list)
+        self.assertEqual(host.bridge.host_turn.call_args_list[-1], call(0.0))
         host._observe_match({"match_state": "finished", "leaderboard": [
             {"car_id": "A3", "rank": 1, "score": 12}, {"car_id": "A2", "rank": 2, "score": 8}]})
         host._wake.reset()

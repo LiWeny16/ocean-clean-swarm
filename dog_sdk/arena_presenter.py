@@ -17,32 +17,49 @@ class Cue:
 
 
 RULES = (
-    Cue("我是主持人大瓜！选一辆地瓜号，把海洋垃圾推到对应回收区，再让车离开垃圾，让垃圾静止一秒半。"),
-    Cue("泡沫进绿色 A 区得2分，瓶盖进黄色 B 区得4分，渔网进红色 C 区得6分。错区得零分，可以推回来。",
-        "scan", "think"),
-    Cue("车身碰到外围珊瑚礁或漩涡，会红闪罚停三秒，随后有三秒无敌时间驶离。比赛里第三次触险就出局。",
-        "shake_head", "concern"),
-    Cue("时间到，按裁判积分排名。同分比正确回收的件数，件数也相同就并列。",
-        "cheer_wiggle", "cheer"),
+    Cue("我是主持人大瓜！选一辆地瓜号，把海洋垃圾推到对应颜色的回收区，再让车离开垃圾，让垃圾静止一秒半就得分！",
+        "greet", "welcome"),
+    Cue("场地只有三种颜色和三种垃圾：泡沫进绿色区得2分，瓶盖进红色区得4分，渔网进紫色区得6分！错区得零分，可以推回来。",
+        "show_zones", "think"),
+    Cue("车身碰到外围珊瑚礁或中间漩涡，会红闪罚停三秒，随后有三秒白闪无敌时间驶离。比赛里第三次触险就出局。",
+        "alert_sway", "concern"),
+    Cue("倒计时结束按总分排名！同分比正确回收的件数，件数也相同就并列第一。船长们加油！",
+        "celebrate", "cheer"),
 )
 
 RULES_EN = (
-    Cue("I'm Dagua, your Blue Cycle host! Pick a rover, push litter into its sorting zone, then leave it still for one and a half seconds."),
-    Cue("Foam in green A earns 2 points, bottle caps in yellow B earn 4, and fishing nets in red C earn 6. You can move an item out of a wrong bin and try again.", "scan", "think"),
-    Cue("Touch the outer reef or whirlpool and your rover stops for three seconds. You then have three seconds of immunity to drive clear. A third strike ends your round.", "shake_head", "concern"),
-    Cue("The highest score wins. Equal scores are ranked by items recycled. Teams also level on items share the rank.", "cheer_wiggle", "cheer"),
+    Cue("I'm Dagua, your Blue Cycle host! Pick a rover, push litter into its matching color zone, then leave it still for one and a half seconds.",
+        "greet", "welcome"),
+    Cue("There are three color zones and three litter types: foam in green earns 2 points, bottle caps in red earn 4, and fishing nets in purple earn 6. You can move an item out of a wrong zone and try again.",
+        "show_zones", "think"),
+    Cue("Touch the outer reef or whirlpool and your rover stops for three seconds. You then have three seconds of immunity to drive clear. A third strike ends your round.",
+        "alert_sway", "concern"),
+    Cue("The highest score wins. Equal scores are ranked by items recycled. Teams also level on items share the rank.",
+        "celebrate", "cheer"),
 )
 RULES_KO = (
-    Cue("안녕하세요, 블루 사이클 진행자 다과입니다. 차를 고르고 쓰레기를 분리 구역으로 민 다음 접촉을 떼고 1.5초 동안 멈춰 두세요."),
-    Cue("스티로폼은 초록 A 구역에서 2점, 병뚜껑은 노란 B 구역에서 4점, 그물은 빨간 C 구역에서 6점입니다. 잘못 넣으면 옮겨서 다시 시도할 수 있어요.", "scan", "think"),
-    Cue("암초나 소용돌이에 닿으면 차가 삼 초 동안 멈춥니다. 삼 초의 무적 시간 동안 빠져나오세요. 세 번째 경고를 받으면 이번 경기에서 탈락해요.", "shake_head", "concern"),
-    Cue("시간이 끝나면 점수가 높은 차가 이겨요. 동점이면 수거한 개수를 비교하고 개수도 같으면 공동 순위예요.", "cheer_wiggle", "cheer"),
+    Cue("안녕하세요, 블루 사이클 진행자 다과입니다. 차를 고르고 쓰레기를 색깔에 맞는 구역으로 민 다음 접촉을 떼고 1.5초 동안 멈춰 두세요.",
+        "greet", "welcome"),
+    Cue("스티로폼은 초록 구역에서 2점, 병뚜껑은 빨간 구역에서 4점, 그물은 보라 구역에서 6점입니다. 잘못 넣으면 옮겨서 다시 시도할 수 있어요.",
+        "show_zones", "think"),
+    Cue("암초나 소용돌이에 닿으면 차가 삼 초 동안 멈춥니다. 삼 초의 무적 시간 동안 빠져나오세요. 세 번째 경고를 받으면 이번 경기에서 탈락해요.",
+        "alert_sway", "concern"),
+    Cue("시간이 끝나면 점수가 높은 차가 이겨요. 동점이면 수거한 개수를 비교하고 개수도 같으면 공동 순위예요.",
+        "celebrate", "cheer"),
 )
 
-INTRO = Cue("我是蓝色循环的主持人。你可以问我怎么玩、怎么计分，或者哪辆地瓜号领先。")
-INTRO_EN = Cue("I'm Dagua, the Blue Cycle host. Ask me how to play, how to score, or which rover leads.")
-AWAKE = Cue("我在，船长！")
-AWAKE_EN = Cue("I'm here, captain. Go ahead!")
+INTRO = Cue(
+    "我是蓝色循环的主持人大瓜！开地瓜号把泡沫、瓶盖、渔网推进绿色、红色、紫色回收区就能得分。你可以问我怎么玩、怎么计分，或者哪辆地瓜号领先。",
+    "greet",
+    "welcome",
+)
+INTRO_EN = Cue(
+    "I'm Dagua, the Blue Cycle host! Push foam to green, bottle caps to red, and fishing nets to purple. Ask me how to play, how to score, or which rover leads.",
+    "greet",
+    "welcome",
+)
+AWAKE = Cue("我在，船长！", "none", "welcome")
+AWAKE_EN = Cue("I'm here, captain. Go ahead!", "nod", "welcome")
 _WAKE = re.compile(
     r"^[\W_]*(?:(?P<zh>(?:大[\W_]*瓜[\W_]*){2,}|(?:[大打][\W_]*头[\W_]*){2,})"
     r"|he[iy][\W_]*sirie?(?![a-z])|헤이\s*시리)[\W_]*", re.IGNORECASE,
@@ -158,11 +175,16 @@ def immediate_command(text: str) -> str | None:
 
 
 _SORTING_LINES = {
-    "泡沫": "泡沫送进绿色 A 区得2分。",
-    "瓶盖": "瓶盖送进黄色 B 区得4分。",
-    "渔网": "渔网送进红色 C 区得6分。",
+    "泡沫": "泡沫送进绿色区得2分。",
+    "瓶盖": "瓶盖送进红色区得4分。",
+    "渔网": "渔网送进紫色区得6分。",
 }
-_SORTING_QUERY = re.compile(r"几分|多少分|哪[个里儿]?|什么[区颜色]|怎么(投|放|分|回收)|得分吗")
+_COLOR_ZONE_LINES = (
+    (("绿色", "绿区", "绿垫"), _SORTING_LINES["泡沫"]),
+    (("红色", "红区", "红垫"), _SORTING_LINES["瓶盖"]),
+    (("紫色", "紫区", "紫垫"), _SORTING_LINES["渔网"]),
+)
+_SORTING_QUERY = re.compile(r"几分|多少分|哪[个里儿]?|什么[区颜色]|放什么|推什么|怎么(投|放|分|回收)|得分吗")
 _HAZARD_QUERY = re.compile(r"(为什么|为啥|怎么).{0,6}(红灯|红闪|罚停|白灯|白闪)|(?:红灯|红闪|罚停|白灯|白闪|脱困).{0,6}(为什么|为啥|多久|几秒|怎么办|什么意思|怎么恢复)")
 _TIE_QUERY = re.compile(r"(?:平局|同分|平分|分数一样|积分相同).{0,8}(?:怎么办|怎么算|怎么判|谁赢|谁胜|比什么|怎么排)")
 _CAR_NUMBER = re.compile(r"(?:地瓜(?:号)?|小车)?([一二两三四1-4])号")
@@ -171,11 +193,18 @@ _CAR_DIGIT = str.maketrans("一二两三四", "12234")
 
 def specific_rule(text: str) -> Cue | None:
     key = speech_key(text)
-    items = [line for item, line in _SORTING_LINES.items() if item in key]
-    if items and _SORTING_QUERY.search(key):
-        return Cue("".join(items) + "车离开垃圾后，让垃圾在区内静止一秒半。")
     if _HAZARD_QUERY.search(key):
-        return Cue("进入珊瑚礁或漩涡危险区会红闪罚停三秒。随后白闪无敌三秒，可以全速驶离。无敌结束还压线会再判，比赛里第三次触险出局。")
+        return Cue(
+            "进入珊瑚礁或漩涡危险区会红闪罚停三秒。随后白闪无敌三秒，可以全速驶离。无敌结束还压线会再判，比赛里第三次触险出局。",
+            "alert_sway",
+            "concern",
+        )
+    lines = [line for item, line in _SORTING_LINES.items() if item in key]
+    for aliases, line in _COLOR_ZONE_LINES:
+        if any(alias in key for alias in aliases) and line not in lines:
+            lines.append(line)
+    if lines and _SORTING_QUERY.search(key):
+        return Cue("".join(lines) + "车离开垃圾后，让垃圾在区内静止一秒半。", "show_zones", "think")
     if _TIE_QUERY.search(key):
         return RULES[-1]
     return None
@@ -305,7 +334,7 @@ def match_cues(previous: dict | None, current: dict) -> list[Cue]:
         awarded.append(f"{_NUMBER[car]}{prop}，加{delta}分，现在{_points(current, car)}分")
     cues = []
     if awarded:
-        cues.append(Cue("！".join(awarded) + "！", "cheer_wiggle", "cheer"))
+        cues.append(Cue("！".join(awarded) + "！", "celebrate", "cheer"))
     penalized = [_NUMBER[car] for car in cars if before[car].get("penalty_state") != "PENALTY"
                  and now[car].get("penalty_state") == "PENALTY"]
     if penalized:
@@ -313,12 +342,12 @@ def match_cues(previous: dict | None, current: dict) -> list[Cue]:
             if _NUMBER[car] in penalized:
                 count = now[car].get("penalty_count", 1)
                 warning = f"第{count}次触险" if count else "练习触险"
-                cues.append(Cue(f"{_NUMBER[car]}{warning}，红灯罚停三秒。", "shake_head", "concern"))
+                cues.append(Cue(f"{_NUMBER[car]}{warning}，红灯罚停三秒。", "alert_sway", "concern"))
     for car in cars:
         if now[car].get("penalty_state") == "ELIMINATED" and before[car].get("penalty_state") != "ELIMINATED":
-            cues.append(Cue(f"{_NUMBER[car]}第三次触险，本局出局。", "shake_head", "concern"))
+            cues.append(Cue(f"{_NUMBER[car]}第三次触险，本局出局。", "droop", "concern"))
     if float(previous.get("remaining_s", 0)) > 15 >= float(current.get("remaining_s", 0)) > 0:
-        cues.append(Cue("最后十五秒！" + leader_line(current), "nod", "cheer"))
+        cues.append(Cue("最后十五秒！" + leader_line(current), "cheer_wiggle", "cheer"))
     elif not cues and int(previous.get("elapsed_s", 0)) // 30 < int(current.get("elapsed_s", 0)) // 30:
-        cues.append(Cue(status_line(current), "nod", "think"))
+        cues.append(Cue(status_line(current), "scan", "think"))
     return cues

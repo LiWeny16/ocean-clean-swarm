@@ -65,7 +65,7 @@ arms:
     a03: ""
 
 dog:
-  host: "192.168.1.116"
+  host: "192.168.1.118"
   default_volume: 95
   allow_locomotion: true
 

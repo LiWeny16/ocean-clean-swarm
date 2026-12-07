@@ -123,7 +123,7 @@ class ArmConfig(BaseModel):
 
 
 class DogConfig(BaseModel):
-    host: str = "192.168.1.116"
+    host: str = "192.168.1.118"
     default_volume: int = 95
     allow_locomotion: bool = True
 

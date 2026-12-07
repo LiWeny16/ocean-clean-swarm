@@ -1,4 +1,4 @@
-"""Deploy dog_sdk/ to Vbot robot dog (vbot@192.168.1.116)."""
+"""Deploy dog_sdk/ to Vbot robot dog (vbot@192.168.1.118)."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ import paramiko
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Deploy dog_sdk to Vbot 192.168.1.116")
-    parser.add_argument("--host", default="192.168.1.116")
+    parser = argparse.ArgumentParser(description="Deploy dog_sdk to Vbot 192.168.1.118")
+    parser.add_argument("--host", default="192.168.1.118")
     parser.add_argument("--user", default="vbot")
     parser.add_argument("--password", default="vbot")
     parser.add_argument("--remote-dir", default="/userdata/vbot/dog_sdk")

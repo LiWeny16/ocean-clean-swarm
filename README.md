@@ -90,7 +90,7 @@ Android 与头部固件直接使用已提交的表情生成物，常规编译不
 | --- | --- | --- |
 | S100 / 网关 | `192.168.1.117` / `192.168.1.1` | 主控实际网卡地址由操作系统配置；`board/config/arena.local.yaml` 中的 `network` 仅记录地址与设置服务监听 |
 | Wi-Fi | SSID `OpenNet-2.4G`，2.4 GHz | 路由器与设备配网；YAML 中 `wifi_ssid` 不会替硬件连接 Wi-Fi |
-| X5 LE / Vbot | `192.168.1.192` / `192.168.1.116` | OS / DHCP 地址；Vbot Worker 的 `--hub` 指向 S100 |
+| X5 LE / Vbot | `192.168.1.192` / `192.168.1.118` | OS / DHCP 地址；Vbot Worker 的 `--hub` 指向 S100 |
 | 车辆 / App / 机械臂 / Vbot | TCP `8765` | `network.ws_port`；分别为 `/ws`（兼容 `/ws/car`）、`/ws/app`、`/ws/arm`、`/ws/dog`；手机设置、固件 NVS `server_host/server_port` 和 Worker `--hub` 要一致 |
 | 自动发现 | UDP `8766` | `network.udp_discover_port`；小车广播 `SPARKBOT_DISCOVER`，固件默认发现端口也为 8766 |
 | 观众 / 管理页 | HTTP `8080`，`/` / `/admin` | `network.web_port`；当前 Android 管理页链接固定 8080，改 Web 端口后需手工用浏览器打开正确 URL |
@@ -194,8 +194,8 @@ Vbot 需已有厂商 ROS2 Humble 环境和上述消息包，且系统 Python 能
 
 ```bash
 read -r -p "Vbot SSH 用户名：" VBOT_SSH_USER
-ssh "${VBOT_SSH_USER}@192.168.1.116" 'mkdir -p /userdata/vbot'
-scp -r dog_sdk "${VBOT_SSH_USER}@192.168.1.116:/userdata/vbot/"
+ssh "${VBOT_SSH_USER}@192.168.1.118" 'mkdir -p /userdata/vbot'
+scp -r dog_sdk "${VBOT_SSH_USER}@192.168.1.118:/userdata/vbot/"
 ```
 
 上述 SSH 账号需有该目录的写权限。然后在 **Vbot 本机终端**运行以下命令。启动脚本固定设置 `RMW_IMPLEMENTATION=rmw_fastrtps_cpp`、`ROS_DOMAIN_ID=178`、`ROS_LOCALHOST_ONLY=1`；S100 通过 WebSocket 通信，无需加入狗端 ROS2 域。保持单个 Worker 实例。

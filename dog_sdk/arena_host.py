@@ -31,13 +31,69 @@ class Priority(IntEnum):
 
 
 _FACES = {
-    "welcome": (88, (0, 210, 255)),
-    "think": (43, (75, 150, 255)),
-    "cheer": (81, (0, 255, 120)),
-    "concern": (58, (255, 135, 30)),
+    "welcome": (88, (0, 210, 255), 2),
+    "think": (43, (75, 150, 255), 2),
+    "cheer": (81, (0, 255, 120), 4),
+    "concern": (58, (255, 90, 20), 5),
 }
 
-START = Cue("蓝色循环开赛！船长们出发！", expression="welcome")
+# Interruptible head (+ optional LED color) choreography played while speaking.
+_MOTIONS: dict[str, tuple[tuple[float, float, int, tuple[int, int, int] | None], ...]] = {
+    "nod": (
+        (0.20, 0.0, 260, None),
+        (-0.08, 0.0, 240, None),
+        (0.14, 0.0, 240, None),
+    ),
+    "shake_head": (
+        (0.04, 0.28, 240, None),
+        (0.04, -0.28, 240, None),
+        (0.04, 0.22, 220, None),
+    ),
+    "scan": (
+        (0.05, 0.30, 360, None),
+        (0.05, -0.30, 440, None),
+        (0.04, 0.0, 260, None),
+    ),
+    "droop": (
+        (-0.24, 0.0, 460, None),
+        (-0.18, 0.14, 340, None),
+        (-0.18, -0.14, 340, None),
+    ),
+    "greet": (
+        (0.20, 0.0, 260, None),
+        (0.14, 0.26, 260, None),
+        (0.14, -0.26, 260, None),
+        (0.18, 0.0, 240, None),
+        (-0.06, 0.0, 220, None),
+    ),
+    "show_zones": (
+        (0.06, 0.34, 420, (0, 230, 90)),
+        (0.14, 0.0, 420, (255, 50, 60)),
+        (0.06, -0.34, 420, (175, 70, 255)),
+        (-0.04, 0.0, 260, (0, 210, 255)),
+    ),
+    "alert_sway": (
+        (0.04, 0.28, 240, (255, 50, 40)),
+        (0.04, -0.28, 240, (255, 50, 40)),
+        (-0.20, 0.0, 380, (255, 255, 255)),
+        (0.08, 0.0, 260, (255, 135, 30)),
+    ),
+    "cheer_wiggle": (
+        (0.18, 0.24, 240, None),
+        (0.12, -0.24, 240, None),
+        (0.20, 0.18, 220, None),
+        (-0.04, 0.0, 220, None),
+    ),
+    "celebrate": (
+        (0.20, 0.28, 220, (255, 215, 0)),
+        (0.10, -0.28, 220, (0, 255, 120)),
+        (0.22, 0.24, 220, (0, 210, 255)),
+        (0.10, -0.24, 220, (255, 215, 0)),
+        (0.18, 0.0, 240, (0, 255, 120)),
+    ),
+}
+
+START = Cue("蓝色循环开赛！船长们出发！", "celebrate", "welcome")
 
 
 class SpeechClock:
@@ -398,13 +454,13 @@ class ArenaHost:
                 return
             if before != phase:
                 if phase == "running" and before == "paused":
-                    self._enqueue(Priority.MATCH, Cue("比赛继续，船长们回到赛场！"))
+                    self._enqueue(Priority.MATCH, Cue("比赛继续，船长们回到赛场！", "nod", "welcome"))
                 elif phase == "running" and (before in ("idle", "preparing") or hinted):
                     self._enqueue(Priority.MATCH, START)
                 elif phase == "paused" and before == "running":
-                    self._enqueue(Priority.MATCH, Cue("裁判暂停了比赛，倒计时已暂停。"))
+                    self._enqueue(Priority.MATCH, Cue("裁判暂停了比赛，倒计时已暂停。", "droop", "concern"))
                 elif phase == "finished" and (before in ("running", "paused", "preparing") or hinted):
-                    self._enqueue(Priority.MATCH, Cue(status_line(snap), expression="cheer"))
+                    self._enqueue(Priority.MATCH, Cue(status_line(snap), "celebrate", "cheer"))
             for cue in match_cues(previous, snap):
                 self._enqueue(Priority.COMMENTARY, cue)
 
@@ -459,7 +515,7 @@ class ArenaHost:
                 return (detail,)
             return RULES_KO if korean(text) else RULES_EN if english(text) else RULES
         if intent == "score":
-            return (Cue(score_answer(text, self._fresh_snapshot()), expression="think"),)
+            return (Cue(score_answer(text, self._fresh_snapshot()), "nod", "think"),)
         return (INTRO_EN if english(text) else INTRO,)
 
     def _play_wake(self, clock: SpeechClock, cancel: threading.Event) -> bool:
@@ -500,6 +556,69 @@ class ArenaHost:
                 return True
         return False
 
+    def _perform_motion(
+        self,
+        cue: Cue,
+        req_id: str,
+        cancel: threading.Event,
+        speech_done: threading.Event,
+        led_mode: int,
+    ) -> None:
+        steps = _MOTIONS.get(cue.action, ())
+        if not steps:
+            return
+        moved_head = False
+        wiggled = False
+        passes = 2 if cue.action in ("greet", "show_zones", "alert_sway", "celebrate") else 1
+        try:
+            for cycle in range(passes):
+                if cycle > 0 and (speech_done.is_set() or cancel.is_set() or cancel.wait(0.25)):
+                    break
+                for index, (pitch, yaw, duration_ms, rgb_override) in enumerate(steps):
+                    if cancel.is_set() or (cycle > 0 and speech_done.is_set()):
+                        return
+                    with self._guard:
+                        if self._stopped or cancel.is_set():
+                            return
+                        self.bridge._move_head(
+                            min(0.22, max(-0.32, pitch)),
+                            min(0.66, max(-0.66, yaw)),
+                            f"{req_id}-head-{cycle}-{index}",
+                            duration_ms,
+                        )
+                        moved_head = True
+                        if rgb_override is not None:
+                            self.bridge.set_light(
+                                list(rgb_override),
+                                led_mode,
+                                f"{req_id}-light-{cycle}-{index}",
+                                duration_ms=max(1200, duration_ms + 600),
+                            )
+                    if cancel.wait(duration_ms / 1000.0):
+                        return
+                if (
+                    cycle == 0
+                    and cue.action in ("cheer_wiggle", "celebrate")
+                    and getattr(self.bridge, "loco_action", "") == "RL_TROT"
+                ):
+                    for yaw_vel in (0.55, -0.55):
+                        with self._guard:
+                            if self._stopped or cancel.is_set():
+                                return
+                            self.bridge.host_turn(yaw_vel)
+                            wiggled = True
+                        if cancel.wait(0.22):
+                            return
+                    with self._guard:
+                        self.bridge.host_turn(0.0)
+        finally:
+            if wiggled:
+                with self._guard:
+                    self.bridge.host_turn(0.0)
+            if moved_head:
+                with self._guard:
+                    self.bridge._move_head(0.0, 0.0, req_id + "-head-rest", 260)
+
     def _present(self, cue: Cue, cancel: threading.Event) -> bool:
         req_id = f"ocean-host-{next(self._counter)}"
         clock = SpeechClock(cue.text, req_id)
@@ -513,6 +632,8 @@ class ArenaHost:
                 self._input.discard()
             self._playback_requested_at = time.monotonic()
             self._spoken.append((clock.text, self._playback_requested_at))
+        speech_done = threading.Event()
+        motion_thread: threading.Thread | None = None
         try:
             if cue == AWAKE and self._music is not None:
                 try:
@@ -525,17 +646,27 @@ class ArenaHost:
             # The timeout also covers firmware revisions without those events.
             _wait(clock.started, cancel, .8)
             started_at = time.monotonic()
-            emotion, rgb = _FACES.get(cue.expression, _FACES["welcome"])
+            emotion, rgb, led_mode = _FACES.get(cue.expression, _FACES["welcome"])
             with self._guard:
                 if cancel.is_set():
                     return False
                 self.bridge.play_emotion(emotion, req_id + "-face")
-                self.bridge.set_light(list(rgb), 2, req_id + "-light")
+                self.bridge.set_light(list(rgb), led_mode, req_id + "-light")
+            if cue.action in _MOTIONS:
+                motion_thread = threading.Thread(
+                    target=self._perform_motion,
+                    args=(cue, req_id, cancel, speech_done, led_mode),
+                    daemon=True,
+                )
+                motion_thread.start()
             duration = len(cue.text.split()) / 2.25 if english(cue.text) else len(cue.text) / 4.4
             deadline = min(19.0, max(3.5, duration + 1.6))
             _wait(clock.finished, cancel, max(0.0, deadline - (time.monotonic() - started_at)))
             return clock.started.is_set() and not cancel.is_set()
         finally:
+            speech_done.set()
+            if motion_thread is not None:
+                motion_thread.join(timeout=0.3 if cancel.is_set() else 2.5)
             with self._guard:
                 if self._clock is clock:
                     self._clock = None

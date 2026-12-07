@@ -76,7 +76,7 @@ DOG_REACTION_PRESETS: dict[str, DogReactionPreset] = {
 
 
 class DogBridge:
-    """WebSocket bridge for Vbot robot dog (192.168.1.116) game feedback & loud TTS."""
+    """WebSocket bridge for Vbot robot dog (192.168.1.118) game feedback & loud TTS."""
 
     def __init__(self, config: AppConfig) -> None:
         self._config = config
