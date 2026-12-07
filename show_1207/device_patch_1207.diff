@@ -1,0 +1,22 @@
+--- a/board/src/ocean_board/hub/fleet_manager.py
++++ b/board/src/ocean_board/hub/fleet_manager.py
+@@ -269,7 +269,7 @@
+         async with slot.motion_lock:
+             if not slot.online or ((source == "player") != (slot.control_role == "player")):
+                 return False
+-            if slot.needs_neutral or slot.locked or slot.penalty_state == "PENALTY":
++            if slot.needs_neutral or slot.penalty_state == "PENALTY":  # 12-07 exhibit: match lock no longer blocks driving (backup in /opt/arm-station/backup_ocean_0945)
+                 await self._send_motion(slot, 0.0, 0.0)
+                 return False
+ 
+--- a/board/src/ocean_board/hub/ws_server.py
++++ b/board/src/ocean_board/hub/ws_server.py
+@@ -431,7 +431,7 @@
+             return
+ 
+         if msg_type == "move":
+-            if self._current_match_state() not in ("idle", "running"):
++            if self._current_match_state() not in ("idle", "running", "finished", "paused", "preparing"):  # 12-07 exhibit: drivable in every state
+                 await self._fleet.send_stop(target_car)
+                 return
+             await self._fleet.send_move(

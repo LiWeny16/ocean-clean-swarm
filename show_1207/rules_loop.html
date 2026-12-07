@@ -1,0 +1,26 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>蓝色大循环 · 怎么玩</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#06324a;color:#fff;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+.s{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;padding:6vh 7vw;opacity:0;transition:opacity .6s;background:linear-gradient(160deg,#0a5d86,#06324a 70%)}
+.s.on{opacity:1}.k{font-size:3.2vh;letter-spacing:.3em;color:#8fd8f4;margin-bottom:2vh}h1{font-size:11vh;margin:0 0 3vh;line-height:1.15}
+p{font-size:5vh;line-height:1.5;margin:0 0 1.5vh;color:#e6f6fd}.row{display:flex;gap:5vw;align-items:center}.n{display:inline-block;width:7vh;height:7vh;line-height:7vh;text-align:center;border-radius:50%;background:#ffd24a;color:#06324a;font-weight:800;margin-right:2vh}
+.qr{background:#fff;padding:2.5vh;border-radius:3vh;width:46vh;height:46vh;flex:none}.qr img{width:100%;height:100%}
+.z{display:flex;gap:3vw;margin-top:2vh}.z div{flex:1;border-radius:3vh;padding:4vh 2vw;text-align:center;color:#1c2b33;font-size:4.6vh;font-weight:700}.z b{display:block;font-size:10vh}
+.red{background:#f6a79b}.pur{background:#dcc3e6}.grn{background:#cfe6b8}.warn{color:#ffd24a}
+#bar{position:fixed;left:0;bottom:0;height:1vh;background:#ffd24a;width:0}#pg{position:fixed;right:3vw;bottom:3vh;font-size:2.6vh;color:#8fd8f4}
+</style>
+<div class="s"><div class="k">MOONFALL · DDC 2026</div><h1>蓝色大循环</h1><p>开一台小车，把海面上的垃圾推回家。</p><p>一人一局，100 秒。</p></div>
+<div class="s"><div class="k">第 1 步 · 加入</div><h1>拿起桌上的手机</h1><p><span class="n">1</span>两台手机就是两台车的遥控器，不用连网，不用装 App</p><p><span class="n">2</span>一局两个人，工作人员点开赛</p><p><span class="n">3</span>人多就排队，一人一局</p></div>
+<div class="s"><div class="k">第 2 步 · 开车</div><h1>手机就是方向盘</h1><p>先开过机械臂前面的<b class="warn">挑战区</b>，那条软臂会探头看你。</p><p>然后去找垃圾。</p></div>
+<div class="s"><div class="k">第 3 步 · 回收得分</div><p>把垃圾整个推进对应颜色的垫子才算分。</p><div class="z"><div class="grn">泡沫 → 绿垫<b>+2</b></div><div class="red">瓶盖 → 红垫<b>+4</b></div><div class="pur">渔网 → 紫垫<b>+6</b></div></div></div>
+<div class="s"><div class="k">小心</div><h1>别冲出浮标线，<br>别掉进漩涡</h1><p class="warn">出界或进漩涡，车会被罚停 3 秒。</p></div>
+<div class="s"><div class="k">第 4 步 · 看机械臂干活</div><h1>你推进去，它来收</h1><p>得分后，回收臂把垃圾夹进中间的回收盆。</p><p>软臂会把一件垃圾再放回海里，留给下一位。</p></div>
+<div class="s"><div class="k">第 5 步 · 交棒</div><h1>100 秒到，看排名</h1><p>把车放回起点，手机交给下一位。</p><p>旁边那只狗叫大头，它负责播报。</p></div>
+<div id="bar"></div><div id="pg"></div>
+<script>
+
+const S=[...document.querySelectorAll(".s")],D=[5,9,7,9,6,7,6];let i=-1;const bar=document.getElementById("bar");
+function next(){i=(i+1)%S.length;S.forEach((e,k)=>e.classList.toggle("on",k==i));document.getElementById("pg").textContent=(i+1)+" / "+S.length;
+bar.style.transition="none";bar.style.width="0";requestAnimationFrame(()=>requestAnimationFrame(()=>{bar.style.transition="width "+D[i]+"s linear";bar.style.width="100%"}));setTimeout(next,D[i]*1000)}
+next();document.body.onclick=()=>document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();
+</script></html>
