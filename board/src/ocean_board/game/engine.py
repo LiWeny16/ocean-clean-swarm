@@ -955,7 +955,7 @@ class GameEngine:
             pushers = [cid for cid, d in observed.items() if d <= push_radius]
             contacts = [cid for cid, d in observed.items() if d <= detach_radius]
             step_dist = moved_step.get(uid, 0.0)
-            if contacts or step_dist > 0.0:
+            if not self._demo_mode and (contacts or step_dist > 0.0):
                 tr.settled_since = None
             if len(pushers) > 1:
                 tr.last_pusher = ""  # ambiguous until a later unambiguous moving push
@@ -975,28 +975,44 @@ class GameEngine:
                 pass
 
             pts = self._detector.zone_score(tr.trash_type, tr.zone)
-            owner = slots.get(tr.last_pusher)
             origin_ok = (
                 not self._config.game.require_origin_outside_zone
                 or (tr.entered_from_outside and not tr.pre_existing_in_zone)
             )
-            if (
-                not pts
-                or not origin_ok
-                or contacts
-                or step_dist > 0.0
-                or owner is None
-                or owner.penalty_state not in ("NORMAL", "IMMUNE")
-                or not owner.pose.visible
-                or any(cid not in observed for cid in tr.nearby)
-                or (not self._demo_mode and any(s.online and not s.pose.visible for s in slots.values()))
-            ):
-                tr.settled_since = None
-                continue
-            if tr.settled_since is None:
-                tr.settled_since = now
-            if now - tr.settled_since + 1e-8 < self._config.game.score_settle_s:
-                continue
+            if self._demo_mode:
+                if not pts or not origin_ok:
+                    tr.settled_since = None
+                    continue
+                if tr.settled_since is None:
+                    tr.settled_since = now
+                if now - tr.settled_since + 1e-8 < 0.2:
+                    continue
+                owner = slots.get(tr.last_pusher)
+                if owner is None or owner.penalty_state not in ("NORMAL", "IMMUNE"):
+                    owner = self._resolve_demo_owner(tr, observed, slots)
+                if owner is None:
+                    continue
+                pusher_id = owner.car_id
+            else:
+                owner = slots.get(tr.last_pusher)
+                if (
+                    not pts
+                    or not origin_ok
+                    or contacts
+                    or step_dist > 0.0
+                    or owner is None
+                    or owner.penalty_state not in ("NORMAL", "IMMUNE")
+                    or not owner.pose.visible
+                    or any(cid not in observed for cid in tr.nearby)
+                    or any(s.online and not s.pose.visible for s in slots.values())
+                ):
+                    tr.settled_since = None
+                    continue
+                if tr.settled_since is None:
+                    tr.settled_since = now
+                if now - tr.settled_since + 1e-8 < self._config.game.score_settle_s:
+                    continue
+                pusher_id = tr.last_pusher
 
             event_id = f"{self._epoch}:{tr.uid}:{tr.zone}"
             if event_id in self._scored_event_ids:
@@ -1016,13 +1032,33 @@ class GameEngine:
             award = {"id": tr.uid, "trash_type": tr.trash_type, "zone": tr.zone, "points": pts}
             owner.recycle_awards.append(award)
             del owner.recycle_awards[:-16]
-            self._scored_records.append({**award, "event_id": event_id, "car_id": tr.last_pusher})
-            self._spawn_bg(self._dog_bridge.legacy_recycle(tr.last_pusher, tier, pts))
+            self._scored_records.append({**award, "event_id": event_id, "car_id": pusher_id})
+            self._spawn_bg(self._dog_bridge.legacy_recycle(pusher_id, tier, pts))
             self._spawn_bg(
                 self._fleet.send_game_event(
-                    tr.last_pusher, "scored", message=f"+{pts} ({tier})"
+                    pusher_id, "scored", message=f"+{pts} ({tier})"
                 )
             )
+
+    @staticmethod
+    def _resolve_demo_owner(
+        tr: TrackedTrash, observed: dict[str, float], slots: dict[str, Any]
+    ) -> Any:
+        valid = [s for s in slots.values() if s.penalty_state in ("NORMAL", "IMMUNE")]
+        if tr.push_distance_by_car:
+            for cid, _ in sorted(tr.push_distance_by_car.items(), key=lambda kv: kv[1], reverse=True):
+                slot = slots.get(cid)
+                if slot and slot.penalty_state in ("NORMAL", "IMMUNE"):
+                    return slot
+        for cid, _ in sorted(observed.items(), key=lambda kv: kv[1]):
+            slot = slots.get(cid)
+            if slot and slot.penalty_state in ("NORMAL", "IMMUNE"):
+                return slot
+        claimed = next((s for s in valid if s.online and s.claimed_by), None)
+        if claimed is not None:
+            return claimed
+        online = next((s for s in valid if s.online), None)
+        return online or (valid[0] if valid else next(iter(slots.values()), None))
 
     async def trigger_arm_sort(
         self, arm_id: str, trash_type: str, target_zone: str

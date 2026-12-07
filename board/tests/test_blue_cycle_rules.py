@@ -824,3 +824,27 @@ async def test_demo_mode_scoring_tolerates_brief_dropout_and_shimmer(engine):
     assert engine.scores["total"] == 2
     assert engine._fleet.get_slot("A4").score == 2
     assert engine._scored_records[-1]["zone"] == "A_top"
+
+
+async def test_demo_mode_scores_new_prop_entering_right_zone_immediately(engine):
+    engine._demo_mode = True
+    engine.match_state = "running"
+
+    # Pre-existing item in C_bot must NOT false-score on startup
+    engine._latest_trash = [TrashItem("bottle_cap", 1.65, 0.14, 700)]
+    await engine._update_trash_and_scoring(1.0)
+    await engine._update_trash_and_scoring(1.5)
+    assert engine.scores["total"] == 0
+
+    # New fishing_net starts outside and enters C_bot in realistic <12cm frame steps
+    engine._fleet.update_pose("A4", CarPoseSnapshot(x=1.48, y=0.24, visible=True))
+    for idx, (fx, fy) in enumerate(((1.22, 0.16), (1.31, 0.14), (1.40, 0.13), (1.48, 0.13))):
+        engine._latest_trash = [
+            TrashItem("bottle_cap", 1.65, 0.14, 700),
+            TrashItem("fishing_net", fx, fy, 900),
+        ]
+        await engine._update_trash_and_scoring(2.0 + idx * 0.1)
+    await engine._update_trash_and_scoring(2.55)
+    assert engine.scores["C"] == 6
+    assert engine.scores["total"] == 6
+    assert engine._scored_records[-1]["zone"] == "C_bot"
