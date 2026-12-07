@@ -774,3 +774,53 @@ def test_real_prop_detector_separates_foam_cap_net_and_ignores_green_mat(cfg):
     foam_item = next(i for i in found if i.trash_type == "foam")
     assert foam_item.zone == "A_top"
     assert foam_item.potential_points == 2
+
+
+def test_real_prop_detector_separates_adjacent_foams_on_teal_mat(cfg):
+    import cv2
+
+    cfg.camera.backend = "opencv"
+    cfg.camera.detector_profile = "real"
+    t = MarkerTracker(cfg)
+    t._homography = np.array([[0.0014, 0, 0.0], [0, -0.00125, 0.90], [0, 0, 1.0]])
+    d = FieldDetector(cfg, t.pixel_to_world)
+
+    img = np.full((720, 1280, 3), (150, 120, 50), dtype=np.uint8)
+    # Cyan/teal A_top floor mat (BGR ~ (125, 130, 50) -> H ~ 88)
+    cv2.rectangle(img, (900, 60), (1240, 320), (125, 130, 50), -1)
+    # Two adjacent white foams separated by a 4px mat gap (must not merge or flip to bottle_cap)
+    cv2.rectangle(img, (980, 130), (1016, 165), (225, 225, 225), -1)
+    cv2.rectangle(img, (1021, 155), (1046, 180), (225, 225, 225), -1)
+
+    found = d.detect_trash(img)
+    foams = [i for i in found if i.trash_type == "foam"]
+    caps = [i for i in found if i.trash_type == "bottle_cap"]
+    assert len(foams) == 2
+    assert caps == []
+
+
+async def test_demo_mode_scoring_tolerates_brief_dropout_and_shimmer(engine):
+    engine._demo_mode = True
+    engine.match_state = "running"
+
+    # Push foam from outside (x=1.15) into A_top (x=1.36) by A4, then back A4 off.
+    for idx, x in enumerate((1.15, 1.25, 1.36)):
+        t = 10.0 + idx * 0.2
+        engine._fleet.update_pose("A4", CarPoseSnapshot(x=x - 0.06, y=0.64, visible=True))
+        engine._latest_trash = [TrashItem("foam", x, 0.64, 900)]
+        await engine._update_trash_and_scoring(t)
+
+    engine._fleet.update_pose("A4", CarPoseSnapshot(x=1.00, y=0.64, visible=True))
+    # Settle with 0.2s ticks, one brief missed frame (<=0.4s), and small stationary shimmer (<=3cm)
+    await engine._update_trash_and_scoring(11.0)
+    await engine._update_trash_and_scoring(11.2)
+    await engine._update_trash_and_scoring(11.4)
+    engine._latest_trash = []
+    await engine._update_trash_and_scoring(11.55)
+    engine._latest_trash = [TrashItem("foam", 1.375, 0.652, 900)]
+    for t in (11.7, 11.9, 12.1, 12.3, 12.55):
+        await engine._update_trash_and_scoring(t)
+
+    assert engine.scores["total"] == 2
+    assert engine._fleet.get_slot("A4").score == 2
+    assert engine._scored_records[-1]["zone"] == "A_top"

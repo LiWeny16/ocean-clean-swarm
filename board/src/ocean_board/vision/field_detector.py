@@ -288,16 +288,17 @@ class FieldDetector:
 
         # 2. Bright white foam blocks vs white+green-logo bottle caps.
         white_raw = cv2.inRange(hsv, np.array([0, 0, 190], np.uint8), np.array([179, 85, 255], np.uint8))
-        cap_green_raw = cv2.inRange(hsv, np.array([36, 40, 65], np.uint8), np.array([88, 255, 255], np.uint8))
+        # Leaf-green cap logos sit in H=31..74, staying clear of the cyan/teal A_top mat (H~85..95).
+        cap_green_raw = cv2.inRange(hsv, np.array([31, 38, 65], np.uint8), np.array([74, 255, 255], np.uint8))
         cap_green = cv2.bitwise_and(cap_green_raw, cv2.bitwise_not(yg_claimed))
 
+        # Use opening only (avoid MORPH_CLOSE k5) so adjacent foams never bridge or trap mat pixels.
         merged = cv2.bitwise_and(cv2.bitwise_or(white_raw, cap_green), valid_mask)
-        merged = cv2.morphologyEx(merged, cv2.MORPH_CLOSE, k5)
         merged = cv2.morphologyEx(merged, cv2.MORPH_OPEN, k3)
         wc_contours, _ = cv2.findContours(merged, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         for cnt in wc_contours:
             area = cv2.contourArea(cnt)
-            if not (180 <= area <= 3800):
+            if not (220 <= area <= 3800):
                 continue
             hull_area = cv2.contourArea(cv2.convexHull(cnt))
             if hull_area <= 1e-5:
@@ -313,16 +314,14 @@ class FieldDetector:
             w_px = int(np.sum(roi_nonzero & (white_raw[y : y + h, x : x + w] > 0)))
             g_ratio = g_px / area
             w_ratio = w_px / area
-            if g_px >= 5 and 0.005 <= g_ratio <= 0.40 and w_ratio >= 0.38 and area <= 1450:
+            if g_px >= 35 and 0.035 <= g_ratio <= 0.45 and w_ratio >= 0.38 and area <= 1450:
                 kind = "bottle_cap"
-            elif 180 <= area < 460 and solidity >= 0.74 and w_ratio >= 0.60 and g_px < 5:
-                kind = "bottle_cap"
-            elif area >= 480 and solidity >= 0.65 and w_ratio >= 0.65 and g_px < 10:
+            elif area >= 380 and solidity >= 0.65 and w_ratio >= 0.65 and g_px < 35:
                 kind = "foam"
             else:
                 continue
             item = self._build_item(kind, cnt, area, img_w, img_h)
-            if item is not None:
+            if item is not None and 0.0 <= item.x <= self._config.arena.width_m:
                 items.append(item)
 
         return items

@@ -891,12 +891,25 @@ class GameEngine:
             if uid is not None:
                 unmatched.remove(uid)
                 tr = self._tracked_trash[uid]
-                if now - tr.last_seen_ts > 0.3:
+                prev_zone = tr.zone
+                if now - tr.last_seen_ts > (0.4 if self._demo_mode else 0.3):
                     tr.settled_since = None
                 step_dist = math.hypot(det.x - tr.anchor_x, det.y - tr.anchor_y)
                 if step_dist > jitter_m:
-                    moved_step[uid] = step_dist
-                    tr.last_moved_ts, tr.anchor_x, tr.anchor_y = now, det.x, det.y
+                    shimmer = (
+                        self._demo_mode
+                        and step_dist <= 0.03
+                        and prev_zone is not None
+                        and det_zone == prev_zone
+                        and self._detector.zone_score(tr.trash_type, det_zone) > 0
+                        and not any(
+                            s.pose.visible and self._body_distance(s.pose, det) <= 0.06
+                            for s in slots.values()
+                        )
+                    )
+                    if not shimmer:
+                        moved_step[uid] = step_dist
+                        tr.last_moved_ts, tr.anchor_x, tr.anchor_y = now, det.x, det.y
                 tr.x, tr.y, tr.last_seen_ts = det.x, det.y, now
                 tr.footprint = det.footprint
                 tr.zone = det_zone
@@ -923,7 +936,9 @@ class GameEngine:
                 self._tracked_trash[uid] = tr
         # Keep settled/scored identities throughout the match, including short occlusions.
         for uid in unmatched:
-            self._tracked_trash[uid].settled_since = None
+            tr = self._tracked_trash[uid]
+            if not self._demo_mode or (now - tr.last_seen_ts > 0.4):
+                tr.settled_since = None
         for uid, tr in self._tracked_trash.items():
             if tr.scored or tr.last_seen_ts != now:
                 continue
